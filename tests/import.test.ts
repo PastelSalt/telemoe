@@ -190,3 +190,85 @@ describe('applying', () => {
 test('a table name that is not a plain name is refused', async () => {
   await expect(run({ map: { ...map, tables: { events: 'analytics_events; drop table x' } } })).rejects.toThrow(/table/);
 });
+
+// The later Moeko Works tracker (aqua-iro-archive) has another table shape: `event`, `device`, `path`, `os`, `props`.
+describe('the later tracker', () => {
+  const later: Catalogue = {
+    app: 'site',
+    events: {
+      song_play: { props: { id: { type: 'id', pattern: '^[\\w-]{1,40}$', keep: true } } },
+      sys_toggle: {
+        props: {
+          what: { type: 'enum', values: ['motion', 'lang'] },
+          value: { type: 'id', pattern: '^(on|off|true|false)$', keep: true },
+        },
+      },
+    },
+  };
+  const tables = { events: 'later_events', daily: 'later_daily' };
+  const importLater = () =>
+    run({ catalogue: later, map: { timeZone: 'Asia/Tokyo', tables, events: { song_play: {}, sys_toggle: {} } }, apply: true });
+  const numbers = async (day: string) =>
+    (
+      await db.query(
+        `select metric || ':' || dimension || '=' || value as line from telemoe_daily
+         where day = $1 and metric not in ('_rolled', 'legacy:imported')`,
+        [day],
+      )
+    ).map((r) => r.line as string);
+
+  beforeAll(async () => {
+    await db.db.exec(`
+      create table later_events (
+        id bigint generated always as identity primary key, occurred_at timestamptz not null, event text not null,
+        path text, visit_id text not null, visitor_hash text not null, device text not null, browser text, os text,
+        language text, country text, referrer_host text, duration_ms int, props jsonb,
+        environment text not null default 'production');
+      create table later_daily (
+        day date not null, metric text not null, dimension text not null default '', value bigint not null,
+        primary key (day, metric, dimension));`);
+  });
+
+  test('keeps every number of a day it had already totalled', async () => {
+    const old: [string, string, number][] = [
+      ['page_views', '', 3], ['visits', '', 2], ['visitors', '', 2], ['bounces', '', 1], ['dwell_ms', '', 9000],
+      ['visits_timed', '', 2], ['device', 'mobile', 2], ['browser', 'LINE app', 2], ['os', 'iOS', 2],
+      ['language', 'ja', 2], ['country', 'JP', 2], ['source', 'x.com', 1], ['path', '/', 2], ['path', '/clips', 1],
+      ['dow_hour', '0:9', 3], ['event', 'song_play', 4], ['prop', 'song_play.id=abc', 4],
+      ['prop', 'sys_toggle.value=true', 1],
+    ];
+    for (const [metric, dimension, value] of [...old, ['_rolled', '', 1] as const])
+      await db.query('insert into later_daily values ($1, $2, $3, $4)', ['2026-03-01', metric, dimension, value]);
+    await importLater();
+    expect((await numbers('2026-03-01')).sort()).toEqual(
+      [
+        'views:=3', 'visits:=2', 'visitors:=2', 'bounces:=1', 'engaged_ms:=9000', 'visits_timed:=2',
+        'device:mobile=2', 'browser:LINE app=2', 'os:iOS=2', 'language:ja=2', 'country:JP=2', 'referrer:x.com=1',
+        'location:/=2', 'location:/clips=1', 'hour:0:9=3', 'event:song_play=4', 'prop:song_play.id=abc=4',
+        'prop:sys_toggle.value=true=1',
+      ].sort(),
+    );
+  });
+
+  test('totals an unfinished day from its raw rows, with pages, time and event values', async () => {
+    const add = (event: string, path: string, extra: { ms?: number; props?: object } = {}) =>
+      db.query(
+        `insert into later_events (occurred_at, event, path, visit_id, visitor_hash, device, browser, os, language,
+           duration_ms, props) values ('2026-03-05T01:00:00Z', $1, $2, 'v', 'h', 'mobile', 'Safari', 'iOS', 'ja', $3, $4)`,
+        [event, path, extra.ms ?? null, extra.props ? JSON.stringify(extra.props) : null],
+      );
+    await add('page_view', '/clips');
+    await add('page_dwell', '/clips', { ms: 2000 });
+    await add('song_play', '/clips', { props: { id: 'abc' } });
+    await add('sys_toggle', '/clips', { props: { what: 'motion', value: true } });
+    const report = await importLater();
+    expect(report.left).toEqual({});
+    expect(await numbers('2026-03-05')).toEqual(
+      expect.arrayContaining([
+        'views:=1', 'visits:=1', 'bounces:=1', 'engaged_ms:=2000', 'location:/clips=1', 'os:iOS=1',
+        'event:song_play=1', 'prop:song_play.id=abc=1', 'event:sys_toggle=1', 'prop:sys_toggle.what=motion=1',
+        'prop:sys_toggle.value=true=1',
+      ]),
+    );
+  });
+});

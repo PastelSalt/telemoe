@@ -4,7 +4,8 @@ Privacy-first telemetry that runs inside your own app: your backend, your Postgr
 service. A Moeko Works project.
 
 **Status:** early. Collecting, summarising, the statistics screen, the setup commands and importing from the older
-Moeko Works tracker work. Backups are not built ([design](docs/DESIGN.md)). Not published to npm.
+Moeko Works tracker work. Backups are not built ([design](docs/DESIGN.md)). Not published to npm; install it from
+GitHub with `npm install github:PastelSalt/telemoe`.
 
 ## Set up with a coding agent
 

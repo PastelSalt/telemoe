@@ -5,9 +5,8 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
 
 ## Steps
 
-1. Install it in the app's folder: `npm install telemoe`. It is not on npm yet: until it is, use the path to a
-   local copy (`npm install ../telemoe`). That works on this computer but not in a hosted build, so say so before
-   the app is deployed.
+1. Install it in the app's folder: `npm install github:PastelSalt/telemoe`. It is not on the npm registry, so
+   `npm install telemoe` does not work. The lockfile records the commit.
 2. `npx telemoe init --time-zone <Area/City>`. Use the time zone the app's old statistics used, or the owner's.
    It writes the event list, the configuration (`lib/telemoe.*`), the endpoint, the statistics page and
    `db/telemoe.sql`, and prints what is left. It never overwrites a file.
@@ -60,6 +59,10 @@ Only for an app with the older Moeko Works tracker: an events table (`analytics_
   }
 }
 ```
+
+A later form of the tracker has `event`, `device`, `path`, `os` and a `props` object instead. For that one, name each
+event (`{}` is enough when it keeps its name): the daily metrics need no mapping, and props carry over under the
+properties the event list declares.
 
 `from` names old event columns, `count` and `ms` name old daily metrics, and `engagement` marks time spent on the
 page. Read the old tracker to fill it in. The time zone is the one the old daily totals were cut in. Declare each

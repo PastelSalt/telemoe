@@ -54,10 +54,12 @@ const TABLE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i;
 const RENAMED: Record<string, string> = {
   page_views: 'views', visits: 'visits', uniques: 'visitors', visit_ms: 'engaged_ms', visits_timed: 'visits_timed',
   device: 'device', browser: 'browser', language: 'language', country: 'country', source: 'referrer',
+  // the later tracker's own names
+  visitors: 'visitors', bounces: 'bounces', os: 'os', path: 'location', dow_hour: 'hour', event: 'event', prop: 'prop',
 };
 const UNKNOWN = ['', '?', '??', 'unknown'];
 const BROWSERS: Record<string, string> = { LINE: 'LINE app', Instagram: 'Instagram app', Facebook: 'Facebook app' };
-const DIMENSIONED = ['device', 'browser', 'language', 'country', 'referrer'];
+const DIMENSIONED = ['device', 'browser', 'language', 'country', 'referrer', 'os', 'location', 'hour', 'event', 'prop'];
 
 const text = (v: unknown, pattern: RegExp) => (typeof v === 'string' && pattern.test(v) ? v : null);
 
@@ -67,6 +69,13 @@ function prop(def: EventDef, key: string | undefined, value: unknown) {
   if (!type || value === null || value === undefined) return null;
   const typed = type === 'int' ? Number(value) : type === 'bool' ? String(value) === 'true' : String(value);
   return checkProps(def, { [key!]: typed });
+}
+
+/** The later tracker kept a props object: each declared property, as its declared type. */
+function props(def: EventDef, old: object) {
+  const each = Object.keys(def.props ?? {}).map((key) => prop(def, key, (old as Record<string, unknown>)[key]));
+  const all = Object.assign({}, ...each) as Record<string, string | number | boolean>;
+  return Object.keys(all).length ? all : null;
 }
 
 class Daily {
@@ -108,7 +117,8 @@ function translate(daily: Daily, o: ImportOptions, day: string, metric: string, 
     daily.add(day, 'hour', `${weekday}:${Number(dimension)}`, value);
     return;
   }
-  const renamed = spec ? undefined : RENAMED[metric];
+  // without a section, the old time total is time on the page
+  const renamed = spec ? undefined : metric === 'dwell_ms' && !dimension ? 'engaged_ms' : RENAMED[metric];
   if (!renamed) return daily.add(day, `legacy:${metric}`, dimension, value);
   if (!DIMENSIONED.includes(renamed)) return daily.add(day, renamed, '', value);
   if (UNKNOWN.includes(dimension)) return;
@@ -182,7 +192,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
 
   for (const old of oldEvents) {
     const day = old.import_day as string;
-    const type = old.event_type as string;
+    const type = (old.event_type ?? old.event) as string;
     const base = {
       day,
       app,
@@ -190,12 +200,12 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
       occurred_at: new Date(old.occurred_at as string | Date).toISOString(),
       session: `old:${scramble(old.visit_id)}`,
       visitor: old.visitor_hash ? scramble(old.visitor_hash) : null,
-      location: map.location ?? '/',
+      location: (old.path as string | null) ?? map.location ?? '/',
       referrer: null,
       campaign: null,
-      device: text(old.device_type, /^(mobile|tablet|desktop)$/),
+      device: text(old.device_type ?? old.device, /^(mobile|tablet|desktop)$/),
       browser: typeof old.browser === 'string' ? (BROWSERS[old.browser] ?? old.browser) : null,
-      os: null,
+      os: typeof old.os === 'string' ? old.os : null,
       language: text(old.language, /^[a-z]{2,3}(-[A-Za-z0-9]{2,4})?$/),
       country: text(old.country, /^[A-Z]{2}$/),
       duration_ms: null,
@@ -203,6 +213,10 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
     };
     if (type === 'page_view') {
       rows.push({ ...base, name: 'view', referrer: text(old.referrer_host, /^[a-z0-9.-]{1,100}$/) });
+      continue;
+    }
+    if (type === 'page_dwell' && !Object.hasOwn(map.events, type)) {
+      if (typeof old.duration_ms === 'number') rows.push({ ...base, name: 'engagement', duration_ms: old.duration_ms });
       continue;
     }
     const spec = Object.hasOwn(map.events, type) ? map.events[type]! : null;
@@ -215,8 +229,8 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
       continue;
     }
     const value = spec.from?.map((column) => old[column]).find((v) => v !== null && v !== undefined);
-    const props = prop(def, spec.prop, value);
-    const row = { ...base, name, duration_ms: def.duration ? ms : null, props };
+    const kept = old.props && typeof old.props === 'object' ? props(def, old.props) : prop(def, spec.prop, value);
+    const row = { ...base, name, duration_ms: def.duration ? ms : null, props: kept };
     // the old daily totals count one timed event per visit and value, so these are added up the same way
     if (spec.engagement && row.duration_ms) merge([day, old.visit_id, name, value], row);
     else rows.push(row);
@@ -241,7 +255,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
   }
   // one view per visit is the only case where the old totals say how many visits bounced
   for (const day of rolled)
-    if (daily.get(day, 'views') && daily.get(day, 'views') === daily.get(day, 'visits'))
+    if (!daily.get(day, 'bounces') && daily.get(day, 'views') && daily.get(day, 'views') === daily.get(day, 'visits'))
       daily.add(day, 'bounces', '', daily.get(day, 'visits'));
 
   // days the old tracker had not totalled yet are totalled from their raw events, with TeleMoe's own query
