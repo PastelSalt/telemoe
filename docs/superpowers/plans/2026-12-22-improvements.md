@@ -254,10 +254,10 @@ Also: with `auto`, calling `view()` right after `pushState` for the same page ad
 
 **Files:** Create `.github/workflows/ci.yml`, `tests/postgres.test.ts`. Modify `package.json` (`pg` as a development dependency), `package-lock.json`.
 
-- [ ] **Step 1:** Write `tests/postgres.test.ts`, skipped unless `TELEMOE_TEST_DATABASE_URL` is set: `connect()` and `migrate()` from `src/cli/db.ts`, one view through `createTeleMoe`, `maintain()`, and `summary()` for today shows one view.
-- [ ] **Step 2:** Workflow: on push and pull request, Node 22 and 24, `npm ci`, `npm test`, `npm run typecheck`, with a `postgres` service providing the variable.
-- [ ] **Step 3:** `npm test` passes locally with the new test skipped. The workflow itself is verified on the first push. The Neon driver needs a live Neon database and stays untested here.
-- [ ] **Step 4:** Commit: `ci: test on Node 22 and 24 and on real PostgreSQL`.
+- [x] **Step 1:** Write `tests/postgres.test.ts`, skipped unless `TELEMOE_TEST_DATABASE_URL` is set: `connect()` and `migrate()` from `src/cli/db.ts`, one view through `createTeleMoe`, `maintain()`, and `summary()` for today shows one view.
+- [x] **Step 2:** Workflow: on push and pull request, Node 22 and 24, `npm ci`, `npm test`, `npm run typecheck`, with a `postgres` service providing the variable.
+- [x] **Step 3:** `npm test` passes locally with the new test skipped. The workflow itself is verified on the first push. The Neon driver needs a live Neon database and stays untested here.
+- [x] **Step 4:** Commit: `ci: test on Node 22 and 24 and on real PostgreSQL`.
 
 ---
 
