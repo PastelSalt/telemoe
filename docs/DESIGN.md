@@ -133,7 +133,7 @@ Environment variables are read by the app, not by TeleMoe.
 
 ```ts
 const t = init({ endpoint: '/api/t', location: () => window.location.pathname, enabled: true, debug: false });
-t.view();                                   // the app calls this on each page or route
+t.view();                                   // each page or route; with auto: true the SDK does this itself
 t.track('video_play', { video: '12' });
 t.track('section_time', { section: 'news' }, { ms: 4200 });   // only for events that declare a duration
 t.optOut(); t.optIn(); t.isOptedOut();

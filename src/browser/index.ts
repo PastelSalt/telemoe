@@ -12,6 +12,8 @@ export type Options = {
   endpoint: string;
   /** The current page. Return a route shape such as "/notes/:id" where the address holds anything private. */
   location?: () => string;
+  /** Count this page, and every change of address made without loading a page. No view() calls are needed. */
+  auto?: boolean;
   enabled?: boolean;
   debug?: boolean;
 };
@@ -27,7 +29,7 @@ export type Tracker = {
 
 type Queued = { name: string; location: string; at: number; ms?: number; props?: object };
 
-export function init({ endpoint, location, enabled = true, debug = false }: Options): Tracker {
+export function init({ endpoint, location, auto = false, enabled = true, debug = false }: Options): Tracker {
   const noop = () => {};
   if (typeof window === 'undefined' || !enabled)
     return { view: noop, track: noop, optOut: noop, optIn: noop, isOptedOut: () => false, stop: noop };
@@ -44,6 +46,8 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
   let queue: Queued[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let page = '';
+  /** the address the last view was counted at */
+  let path = '';
   // the clock runs while the page is visible and focused; `seen` is what it has counted and not yet reported
   let since: number | null = null;
   let seen = 0;
@@ -135,6 +139,9 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
 
   function view(next?: string) {
     if (optedOut) return;
+    // with auto, the app's own view() for the page just counted adds nothing
+    if (auto && !away && path === window.location.pathname && (next ?? here()) === page) return;
+    path = window.location.pathname;
     report();
     if (document.visibilityState !== 'hidden') returned();
     if (away) {
@@ -151,8 +158,10 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
   /** Back from the back/forward cache, the page is seen again without loading again. */
   const onPageShow = (event: PageTransitionEvent) => {
     show();
-    if (event.persisted && page) view(page);
-    else watch();
+    if (event.persisted && page) {
+      path = ''; // seen again, so counted again
+      view(page);
+    } else watch();
   };
 
   const listeners: [EventTarget, string, (event: never) => void][] = [
@@ -163,8 +172,30 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
     [window, 'pagehide', leave],
     [window, 'pageshow', onPageShow],
   ];
+  // apps that change pages without loading them go through the history
+  const unwrap: Array<() => void> = [];
+  const changed = () => {
+    if (window.location.pathname !== path) view();
+  };
+  if (auto) {
+    listeners.push([window, 'popstate', changed]);
+    for (const method of ['pushState', 'replaceState'] as const) {
+      const original = history[method];
+      let on = true;
+      const counting = function (this: History, ...args: Parameters<History['pushState']>) {
+        original.apply(this, args);
+        if (on) changed();
+      };
+      history[method] = counting;
+      unwrap.push(() => {
+        on = false; // someone may have wrapped ours since, and then it has to stay
+        if (history[method] === counting) history[method] = original;
+      });
+    }
+  }
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener as EventListener);
   show();
+  if (auto) view();
 
   return {
     view,
@@ -191,6 +222,7 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
     isOptedOut: () => optedOut,
     stop() {
       leave();
+      for (const undo of unwrap) undo();
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener as EventListener);
     },
   };

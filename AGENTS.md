@@ -14,7 +14,8 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
 3. In the configuration, make `authorize` return `true` only for the signed-in owner or admin, using the app's own
    sign-in. If the app has none, leave it closed and tell the owner nobody can see the statistics yet. Never return
    `true` for everyone.
-4. Count pages: call `view()` once per page or route change. A not-found page sends a fixed location such as
+4. Count pages: `init({ endpoint: '/api/t', auto: true })` once, in code every page runs; route changes are counted
+   too. Where an address holds something private, pass `location`. A not-found page sends a fixed location such as
    `/not-found`, never the address that was typed. Look for routes that hold a person's name or a code (`/user/<name>`)
    and pass the SDK's `location` option to send a fixed form of them: no rule can recognise a name.
 5. Add the events the app is worth counting to `telemoe.catalogue.json` and call `track()` where they happen.

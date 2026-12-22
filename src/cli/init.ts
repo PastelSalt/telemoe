@@ -195,7 +195,7 @@ function nextSteps(project: Project): string[] {
       ? []
       : [`In ${module}, set clientIp to read the header your host or proxy puts the visitor's address in. Without it, all visitors share one limit.`]),
     bundled
-      ? "Count pages in the site layout: import { init } from 'telemoe/browser'; init({ endpoint: '/api/t' }).view();"
+      ? "Count pages in the site layout: import { init } from 'telemoe/browser'; init({ endpoint: '/api/t', auto: true });"
       : "Count pages in each page's script: import { init } from '/api/t'; init({ endpoint: '/api/t' }).view();",
     'Create the tables: npx telemoe migrate (it names the database first; ask the owner, then add --yes).',
     'Prove it works: npx telemoe check --url http://localhost:PORT/api/t',

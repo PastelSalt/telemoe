@@ -53,8 +53,7 @@ In the page, served from the same path, so no build step is needed:
 
 ```js
 import { init } from '/api/t';
-const analytics = init({ endpoint: '/api/t' });
-analytics.view(); // call again on each route change
+const analytics = init({ endpoint: '/api/t', auto: true }); // counts every page, route changes included
 analytics.track('language_switch', { to: 'en' });
 ```
 

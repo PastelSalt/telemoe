@@ -154,6 +154,65 @@ describe('browser SDK', () => {
   });
 });
 
+describe('auto page views', () => {
+  const views = async () => (await events()).filter((e) => e.name === 'view').map((e) => e.location);
+  beforeEach(() => history.replaceState({}, '', '/'));
+
+  it('counts each new path by itself with auto', async () => {
+    start({ auto: true });
+    history.pushState({}, '', '/a');
+    history.replaceState({}, '', '/a?x=1');
+    history.pushState({}, '', '/a#top');
+    history.pushState({}, '', '/b');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await views()).toEqual(['/', '/a', '/b']);
+  });
+
+  it('counts going back', async () => {
+    start({ auto: true });
+    history.pushState({}, '', '/a');
+    history.replaceState({}, '', '/c'); // where the browser is once it has gone back
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await views()).toEqual(['/', '/a', '/c']);
+  });
+
+  it('counts a page once when the app also calls view()', async () => {
+    const t = start({ auto: true });
+    t.view();
+    history.pushState({}, '', '/a');
+    t.view();
+    t.view('/a');
+    t.view('/a/step-2'); // a screen with no address of its own is still counted
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await views()).toEqual(['/', '/a', '/a/step-2']);
+  });
+
+  it('counts two addresses of one route shape', async () => {
+    start({ auto: true, location: () => window.location.pathname.replace(/\d+/, ':id') });
+    history.pushState({}, '', '/notes/1');
+    history.pushState({}, '', '/notes/2');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await views()).toEqual(['/', '/notes/:id', '/notes/:id']);
+  });
+
+  it('leaves the history as it found it after stop()', async () => {
+    const { pushState, replaceState } = history;
+    const t = init({ endpoint: '/api/t', auto: true });
+    t.stop();
+    expect([history.pushState, history.replaceState]).toEqual([pushState, replaceState]);
+    history.pushState({}, '', '/a');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await views()).toEqual(['/']);
+  });
+
+  it('leaves the history alone without auto', () => {
+    const { pushState } = history;
+    start();
+    expect(history.pushState).toBe(pushState);
+  });
+});
+
 describe('what counts as seen', () => {
   const time = async () => (await events()).filter((e) => e.name === 'engagement').map((e) => e.ms);
   const views = async () => (await events()).filter((e) => e.name === 'view').length;

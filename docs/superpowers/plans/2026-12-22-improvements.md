@@ -206,7 +206,7 @@ longer than 1024 characters is refused or cut before any pattern runs over it (a
 
 **Interfaces:** `Options.auto?: boolean`. With it, `init` counts the current page and every change of path made by `pushState`, `replaceState` or back and forward. `view()` still works. `stop()` restores the two history methods.
 
-- [ ] **Step 1: Failing test**
+- [x] **Step 1: Failing test**
 
 ```ts
 it('counts each new path by itself with auto', async () => {
@@ -223,10 +223,10 @@ it('counts each new path by itself with auto', async () => {
 
 Also: with `auto`, calling `view()` right after `pushState` for the same page adds no second view; after `stop()`, `pushState` adds none.
 
-- [ ] **Step 2:** Run it. Expected: FAIL, no views.
-- [ ] **Step 3:** Wrap both history methods and listen for `popstate`; compare the new `here()` with the current page before counting.
-- [ ] **Step 4:** Tests pass, including the size test (3 KB).
-- [ ] **Step 5:** Commit: `feat: auto page views for apps that change pages in the browser`.
+- [x] **Step 2:** Run it. Expected: FAIL, no views.
+- [x] **Step 3:** Wrap both history methods and listen for `popstate`; compare the new `here()` with the current page before counting.
+- [x] **Step 4:** Tests pass, including the size test (3 KB).
+- [x] **Step 5:** Commit: `feat: auto page views for apps that change pages in the browser`.
 
 ### Task 9: The owner can leave their own visits out
 
