@@ -115,6 +115,15 @@ describe('browser SDK', () => {
     expect(() => (t.view(), t.track('tap'), vi.advanceTimersByTime(5000))).not.toThrow();
   });
 
+  it('sends at once what is recorded while the page is being left, without the usual wait', async () => {
+    const t = start();
+    t.view();
+    visibility('hidden');
+    t.track('section_time', { section: 'home' }, { ms: 900 }); // an app's own page-hide handler, running after ours
+    await Promise.resolve();
+    expect((await events()).map((e) => e.name)).toContain('section_time');
+  });
+
   it('does nothing without a window, as during server rendering', () => {
     vi.stubGlobal('window', undefined);
     const t = init({ endpoint: '/api/t' });

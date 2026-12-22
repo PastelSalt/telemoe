@@ -276,3 +276,115 @@ describe('the later tracker', () => {
     );
   });
 });
+
+// The portfolio's tracker (moekoworks_official): `event_type` rows, other metric names, no `_rolled` markers.
+describe('the portfolio tracker', () => {
+  const site: Catalogue = {
+    app: 'site',
+    events: {
+      link_click: {
+        props: {
+          id: { type: 'id', pattern: '^[0-9]{1,10}$', keep: true },
+          kind: { type: 'enum', values: ['live', 'demo'] },
+        },
+      },
+      copy_email: {},
+    },
+  };
+  const tables = { events: 'folio_events', daily: 'folio_daily' };
+  const importSite = () =>
+    run({
+      catalogue: site,
+      map: {
+        timeZone: 'Asia/Tokyo',
+        tables,
+        events: {
+          link_click: { props: { id: 'content_id', kind: 'target' }, count: 'link_clicks' },
+          copy_email: { fromRows: true },
+        },
+      },
+      apply: true,
+    });
+  const numbers = async (day: string) =>
+    (
+      await db.query(
+        `select metric || ':' || dimension || '=' || value as line from telemoe_daily
+         where day = $1 and metric not in ('_rolled', 'legacy:imported')`,
+        [day],
+      )
+    )
+      .map((r) => r.line as string)
+      .sort();
+
+  beforeAll(async () => {
+    await db.db.exec(`
+      create table folio_events (
+        id bigint generated always as identity primary key, occurred_at timestamptz not null, event_type text not null,
+        path text, visit_id text not null, visitor_hash text not null, content_id bigint, target text,
+        device_type text not null, browser text, os text, language text, country text, referrer_host text,
+        utm_source text, utm_medium text, utm_campaign text, duration_ms int,
+        environment text not null default 'production');
+      create table folio_daily (
+        day date not null, metric text not null, dimension text not null default '', value bigint not null,
+        primary key (day, metric, dimension));`);
+  });
+  beforeEach(() => db.db.exec('truncate folio_events, folio_daily'));
+
+  const event = (type: string, extra: Record<string, unknown> = {}) => {
+    const row: Record<string, unknown> = {
+      occurred_at: '2026-03-01T01:00:00Z', event_type: type, path: '/', visit_id: 'v1', visitor_hash: 'h1',
+      device_type: 'mobile', language: 'en-US', ...extra,
+    };
+    const keys = Object.keys(row);
+    return db.query(
+      `insert into folio_events (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+      Object.values(row),
+    );
+  };
+  const oldTotal = (metric: string, dimension: string, value: number) =>
+    db.query('insert into folio_daily values ($1, $2, $3, $4)', ['2026-03-01', metric, dimension, value]);
+
+  test('copies a totalled day once, under TeleMoe names, without a _rolled marker', async () => {
+    const old: [string, string, number][] = [
+      ['pageviews', '/', 2], ['pageviews', '/about', 1], ['visits', '', 2], ['uniques', '', 2], ['visit_ms', '', 4000],
+      ['visit_ms_n', '', 2], ['devices', 'mobile', 2], ['devices', 'unknown', 1], ['browsers', 'LINE', 2],
+      ['countries', 'PH', 2], ['languages', 'en-US', 1], ['languages', 'en-GB', 1], ['sources', 'x.com', 1],
+      ['campaigns', 'news / social', 1], ['hours', '9', 3], ['link_clicks', '7:live', 4], ['page_ms', '/', 100],
+    ];
+    for (const [metric, dimension, value] of old) await oldTotal(metric, dimension, value);
+    // the same day's rows are still there: they must not be counted a second time
+    await event('page_view');
+    await event('link_click', { content_id: 7, target: 'live' });
+    const report = await importSite();
+    expect(report.days).toEqual([
+      { day: '2026-03-01', old: { views: 3, visits: 2, visitors: 2 }, new: { views: 3, visits: 2, visitors: 2 } },
+    ]);
+    expect(await numbers('2026-03-01')).toEqual(
+      [
+        'views:=3', 'location:/=2', 'location:/about=1', 'visits:=2', 'visitors:=2', 'engaged_ms:=4000',
+        'visits_timed:=2', 'device:mobile=2', 'browser:LINE app=2', 'country:PH=2', 'language:en=2',
+        'referrer:x.com=1', 'campaign:news|social=1', 'hour:0:9=3', 'event:link_click=4',
+        'prop:link_click.id=7=4', 'prop:link_click.kind=live=4', 'legacy:page_ms:/=100',
+      ].sort(),
+    );
+  });
+
+  test('counts from the rows what the old totals never counted, only where asked', async () => {
+    await oldTotal('visits', '', 1);
+    await event('copy_email');
+    await event('copy_email');
+    await event('link_click', { content_id: 7, target: 'live' }); // has its own old metric: not counted again
+    await importSite();
+    expect(await numbers('2026-03-01')).toEqual(['event:copy_email=2', 'visits:=1']);
+  });
+
+  test('keeps campaign tags, the short language and both values on copied rows', async () => {
+    await event('page_view', { utm_source: 'news', utm_campaign: 'spring' });
+    await event('link_click', { content_id: 7, target: 'demo' });
+    await importSite();
+    const rows = await db.all('telemoe_events');
+    expect(rows.find((r) => r.name === 'view')).toMatchObject({ campaign: 'news||spring', language: 'en' });
+    expect(rows.find((r) => r.name === 'link_click')!.props).toEqual({ id: '7', kind: 'demo' });
+    expect(await numbers('2026-03-01')).toEqual(expect.arrayContaining(['prop:link_click.kind=demo=1']));
+  });
+});

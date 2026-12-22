@@ -64,6 +64,11 @@ A later form of the tracker has `event`, `device`, `path`, `os` and a `props` ob
 event (`{}` is enough when it keeps its name): the daily metrics need no mapping, and props carry over under the
 properties the event list declares.
 
+A third form (the portfolio's) has `event_type` rows, `pageviews` by path, plural metric names and no `_rolled`
+markers; the importer knows those. Where an old event has two values, `"props": {"id": "content_id", "kind":
+"target"}` names both, in the order the old metric joins them with `:`. `"fromRows": true` marks an event the old
+totals never counted, so that it is counted from the rows that are still there.
+
 `from` names old event columns, `count` and `ms` name old daily metrics, and `engagement` marks time spent on the
 page. Read the old tracker to fill it in. The time zone is the one the old daily totals were cut in. Declare each
 event in `telemoe.catalogue.json`, with `"keep": true` on an `id` or `int` property whose history should survive.

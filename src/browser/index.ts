@@ -72,6 +72,8 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
   function push(event: Omit<Queued, 'at'>) {
     queue.push({ ...event, at: now() });
     if (queue.length >= MAX_BATCH) flush();
+    // the page may be closing, and then a timer never runs: send once this handler has finished
+    else if (document.visibilityState === 'hidden') queueMicrotask(flush);
     else timer ??= setTimeout(flush, WAIT_MS);
   }
 
