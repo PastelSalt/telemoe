@@ -3,10 +3,20 @@
 Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL database, no third-party
 service. A Moeko Works project.
 
-**Status:** early. Collecting, summarising and the statistics screen work. The `init`/`check` commands, the importer
-and backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
+**Status:** early. Collecting, summarising, the statistics screen and the setup commands work. The importer and
+backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
 
-## Use
+## Set up with a coding agent
+
+Tell the agent to add TeleMoe and to follow [AGENTS.md](AGENTS.md). In the app's folder it runs:
+
+```
+npx telemoe init        # writes the configuration, endpoint and statistics page for Astro, Next, Express or Vercel
+npx telemoe migrate     # names the database; creates the tables when run again with --yes
+npx telemoe check --url http://localhost:3000/api/t
+```
+
+## Use by hand
 
 Create the tables once with `migrations/0001_telemoe.sql`.
 

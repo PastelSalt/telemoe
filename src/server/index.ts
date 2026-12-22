@@ -36,7 +36,7 @@ export type Config = {
   now?: () => Date;
 };
 
-const NOOP_SCRIPT =
+export const NOOP_SCRIPT =
   'export function init(){const n=()=>{};return{view:n,track:n,optOut:n,optIn:n,isOptedOut:()=>false,stop:n}}';
 const PER_ADDRESS = 200;
 const PER_INSTANCE = 2000;

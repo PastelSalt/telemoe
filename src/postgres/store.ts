@@ -28,7 +28,7 @@ export async function insertEvents(query: Query, rows: EventRow[]) {
     'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
   await query(
     `insert into telemoe_events (${columns})
-     select ${columns} from jsonb_to_recordset($1::jsonb) as x(
+     select ${columns} from jsonb_to_recordset($1::text::jsonb) as x(
        app text, environment text, occurred_at timestamptz, name text, session text, visitor text, location text,
        referrer text, campaign text, device text, browser text, os text, language text, country text,
        duration_ms int, props jsonb)`,
@@ -108,7 +108,7 @@ export async function runMaintenance(query: Query, o: Maintenance) {
   await query(`delete from telemoe_daily where app = $1::text and day < $2::date`, [o.app, o.dailyFrom]);
   await query(
     `delete from telemoe_daily where app = $1::text and metric = 'prop' and day < $2::date
-       and split_part(dimension, '=', 1) not in (select jsonb_array_elements_text($3::jsonb))`,
+       and split_part(dimension, '=', 1) not in (select jsonb_array_elements_text($3::text::jsonb))`,
     [o.app, o.detailFrom, JSON.stringify(o.keptProps)],
   );
   await query(`delete from telemoe_salts where app = $1::text and day < $2::date`, [o.app, o.saltFrom]);

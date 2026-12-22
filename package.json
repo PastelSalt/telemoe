@@ -23,7 +23,11 @@
     },
     "./migrations/*": "./migrations/*"
   },
+  "bin": {
+    "telemoe": "dist/cli/index.js"
+  },
   "files": [
+    "AGENTS.md",
     "dist",
     "migrations",
     "spec"

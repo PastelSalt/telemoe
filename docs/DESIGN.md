@@ -1,6 +1,6 @@
 # TeleMoe v0.1 design
 
-Status: **approved** 2026-12-22. Build steps 1 (collect) and 2 (see) are written; steps 3 to 6 are not. This file is meant to be
+Status: **approved** 2026-12-22. Build steps 1 (collect), 2 (see) and 3 (set up) are written; steps 4 to 6 are not. This file is meant to be
 public with the code.
 
 ## Intent
@@ -65,10 +65,12 @@ TypeScript, esbuild, Vitest, PGlite, happy-dom, ajv.
 1. `npx telemoe init` detects the project (Astro, Next, plain Vercel functions, Express) and writes the event
    catalogue, the endpoint, the statistics page and the migration.
 2. The agent wires the page to the app's existing sign-in and adds the events the app should record.
-3. The agent asks the owner before creating tables in a live database.
+3. The agent asks the owner before creating tables in a live database. `npx telemoe migrate` names the database and
+   changes nothing until it is given `--yes`.
 4. The agent asks about backup (below).
-5. `npx telemoe check` sends a test event, reads it back and reports anything wrong: missing tables, a closed or
-   unprotected statistics page, stale maintenance, no recent backup.
+5. `npx telemoe check --url <endpoint>` sends a test event to the running app, reads it back from the database,
+   removes it, and reports anything wrong: missing tables, a closed or unprotected statistics page, stale
+   maintenance, no backup.
 
 No secrets to create and no scheduled job to set up. `AGENTS.md` in the package holds these steps.
 
