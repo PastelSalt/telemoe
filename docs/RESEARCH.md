@@ -1,4 +1,10 @@
-# Research: more accurate numbers, less work
+# TeleMoe research
+
+Three studies, all 2026-12-22: [accuracy and efficiency](#accuracy-and-efficiency),
+[an audit for room for improvement](#audit) and [what open-source projects do](#open-source). The work they lead to is
+planned in [superpowers/plans/2026-12-22-improvements.md](superpowers/plans/2026-12-22-improvements.md).
+
+## Accuracy and efficiency
 
 Done 2026-12-22 against TeleMoe 0.1 (`f65cf6c`). Question: where are TeleMoe's numbers wrong, where does it do
 needless work, and what do the browser documentation and established analytics tools do about each, without
@@ -6,7 +12,7 @@ collecting anything new about a visitor?
 
 Sources are linked beside the claim they support. Where a page could only be read as a summary, it says so.
 
-## How visits and time are measured elsewhere
+### How visits and time are measured elsewhere
 
 | Question | Plausible | Google Analytics 4 | Cloudflare Web Analytics |
 |---|---|---|---|
@@ -21,7 +27,7 @@ Plausible's tracker code adds three rules that its documentation does not spell 
 - A page that is hidden when it loads sends its view only once it becomes visible [8].
 - A browser with `navigator.webdriver` set sends nothing [9].
 
-## What the browser documentation says
+### What the browser documentation says
 
 - **Back/forward cache.** "To include bfcache restores in your pageview count, set listeners for the `pageshow`
   event and check the `persisted` property." Libraries that do not will report fewer page views [10].
@@ -40,7 +46,7 @@ Plausible's tracker code adds three rules that its documentation does not spell 
 - **Revalidation.** A client that sends `If-None-Match` with a matching `ETag` gets `304 Not Modified` and no body
   [19].
 
-## What was wrong or wasteful in TeleMoe
+### What was wrong or wasteful in TeleMoe
 
 Found by reading `src/`, then measured where it could be (made-up data, in-memory PostgreSQL).
 
@@ -58,7 +64,7 @@ Found by reading `src/`, then measured where it could be (made-up data, in-memor
 | 10 | The browser script was sent whole each time it was re-fetched | 2,228 bytes instead of none |
 | 11 | Device, browser, system, language and country were stored on every event, though only views are counted by them | Stored more than was used |
 
-## Decisions
+### Decisions
 
 **Adopted**
 
@@ -92,7 +98,7 @@ Found by reading `src/`, then measured where it could be (made-up data, in-memor
 | Add the `isbot` package | The served code has no runtime dependencies. |
 | Skip a repeated view of the same address [8] | The app calls `view()` itself and may map different pages to one route shape. |
 
-## Measured before and after
+### Measured before and after
 
 The same made-up data on the same machine (`f65cf6c` against this change).
 
@@ -108,7 +114,7 @@ The same made-up data on the same machine (`f65cf6c` against this change).
 The accuracy changes (findings 1 to 7) are checked by tests that failed before them. How much they move a real
 site's numbers can only be seen once a site runs this version.
 
-## Limits of these results
+### Limits of these results
 
 - The history a site copies in was measured by the old trackers' rules. After the switch, expect fewer visits and
   bounces on multi-page sites, less time per visit, and a few more page views.
@@ -119,7 +125,7 @@ site's numbers can only be seen once a site runs this version.
   whole window loses it keep the clock running until the page is hidden.
 - Timings come from PGlite on one machine. They compare before and after; they are not production figures.
 
-## Sources
+### Sources
 
 1. <https://plausible.io/docs/metrics-definitions>
 2. <https://support.google.com/analytics/answer/9191807>
@@ -140,3 +146,81 @@ site's numbers can only be seen once a site runs this version.
 17. <https://webkit.org/blog/9674/new-webkit-features-in-safari-13/>
 18. <https://github.com/omrilotan/isbot/blob/main/src/patterns.json>
 19. <https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag>
+
+## Audit
+
+A second pass over the whole repository, after the changes above, looking for what could be better. Each finding was
+reproduced against the built package with made-up data unless it says "read". The table and the findings describe the
+code as audited. **Fixed since, on 2026-12-22: A1, A2, A3 and A7** (Tasks 1 to 4 of the plan). The rest are open.
+
+**Kind of component:** an HTTP handler embedded in other apps, with a browser script, a statistics screen and a setup
+and import command line.
+
+| Area | Verdict | Note |
+|---|---|---|
+| Input validation | OK | Capped body, strict catalogue, parameterised SQL, table names checked |
+| Statistics access | Gap | Closed by default, but any truthy answer opens it (A7) |
+| Screen output | OK | Visitor text is added as text; CSV formulas are neutralised |
+| Error handling | OK | A stable outcome code per request; nothing is thrown into the page |
+| Data safety | **Risk** | Three ways to lose history (A1 to A3) |
+| Repeat safety | Gap | Maintenance repeats safely; import is not atomic (A3); events have no identity, so a repeated request counts twice (read) |
+| Queries | Gap | No unbounded lists or N+1; one missing index (A9) |
+| Observability | Gap | Dropped events are reported only to the sender (A4) |
+| Extra complexity | OK | No runtime dependencies; nothing found that does not earn its place |
+
+### Findings, most serious first
+
+| # | Finding | Evidence | Where |
+|---|---|---|---|
+| A1 | **Any copy of the app that can reach the database may delete production history.** Maintenance runs in preview, development and local copies too, with that copy's catalogue, retention and time zone | One visit to a development copy with an empty catalogue and shorter retention removed the production breakdowns and old totals | `server/index.ts:137`, `postgres/store.ts:103` |
+| A2 | **Renaming or removing an event deletes its kept breakdowns** older than 90 days, permanently | 40 counted, then 0 after the event left the catalogue | `postgres/store.ts:138` |
+| A3 | **Running `import` again can erase imported history.** It deletes every imported day, then copies what the old tables hold now, with no transaction | 10 days became 3 after the old tables were pruned, and 2 with an earlier `--before` | `cli/import.ts:362` |
+| A4 | **One client can stop all recording** in a freshly set up app: `init` sets no `clientIp`, so everyone shares one limit, and dropped events are not logged or counted | A real visitor got `dropped:limit` after 80 requests from someone else | `server/index.ts:90`, `cli/init.ts:108` |
+| A5 | **Secrets in path segments are stored.** Only digits, UUIDs and long hexadecimal become `:id` | `/reset/<signed token>`, `/invite/<random code>` and `/user/<name>` were kept as written | `protocol/location.ts:4` |
+| A6 | Made-up page addresses, referrers and campaigns are accepted without a ceiling, and grow the daily totals | 200 invented pages from one address in one window | `server/index.ts:90` |
+| A7 | `authorize` returning a refusal **object** opens the statistics. `telemoe check` would report it | Status 200 with `authorize: () => ({ status: 401 })` | `server/index.ts:189` |
+| A8 | `init` tells apps that change pages in the browser to call `view()` once, so later pages are not counted | Read | `cli/init.ts:195` |
+| A9 | With visitor counting, storing an event scans a day of events | 46 ms at 50,000 events a day, 2 ms with an index on the visitor code | `postgres/store.ts`, `migrations/` |
+| A10 | No continuous integration; tests use only PGlite and a simulated browser, never the `pg`, Neon or `postgres` drivers | Read | |
+| A11 | Only same-origin web apps with PostgreSQL can use it: not a front end on another origin, and not a phone app | Read | `server/index.ts:80` |
+| A12 | Statistics screen: no comparison with the previous period; 10 of up to 50 rows with no way to see the rest; changing range blanks the screen; no retry button after a failed load; "Today" is a single bar; the heat map does not name its time zone | Read; layout checked at desktop and 375 px | `dashboard/index.ts:154`, `:209` |
+| A13 | Installing from GitHub builds on the installer's machine, which needs the development tools | A fresh install took 25 s here with a warm cache; the app receives 353 KB | `package.json` |
+
+Not looked at: a live database, the real drivers, the prepared apps in a browser, the screen's styles and wording.
+
+## Open source
+
+What established self-hosted analytics projects do about the same problems, read from their source code on 2026-12-22.
+No code was copied; only ideas are used.
+
+| Project | Commit read | Licence |
+|---|---|---|
+| [Plausible](https://github.com/plausible/analytics) | `5fbe552076` | AGPL-3.0 |
+| [Umami](https://github.com/umami-software/umami) | `71b7be5424` | MIT |
+| [GoatCounter](https://github.com/arp242/goatcounter) | `c031008a8d` | EUPL 1.2, modified |
+| [Counterscale](https://github.com/benvinegar/counterscale) | `de70cac29a` | MIT |
+
+### What to take
+
+| Topic | What they do | Where | For TeleMoe |
+|---|---|---|---|
+| Importing history | Plausible cuts an import off where its own collection starts, skips date ranges an earlier import already filled, and on failure removes only that import's rows | `lib/plausible/imported.ex` (`clamp_dates`, `get_cutoff_date`), `lib/workers/import_analytics.ex` | Never replace an imported day unless asked, and write each day completely or not at all (A3) |
+| Retention | GoatCounter keeps the retention period with the site in the database, 31 days to 5 years, and deletes inside one transaction | `settings.go`, `site.go` (`DeleteOlderThan`) | Its one server owns the data. TeleMoe runs in every copy of an app, so only the production copy should do housekeeping (A1) |
+| Refused traffic | Plausible limits each site and counts what it drops, by reason | `lib/plausible/site/gate_keeper.ex`, `lib/plausible/ingestion/counters.ex` | At least log when the limit drops events (A4) |
+| Pages changed in the browser | Umami hooks `pushState`, `replaceState` and `popstate`, and ignores an unchanged address and back/forward that only moves the `#` part. Counterscale hooks `pushState` and `popstate` | Umami `src/tracker/index.ts`, Counterscale `packages/tracker/src/lib/instrument.ts` | An `auto` option that does the same (A8) |
+| Not counting the owner | GoatCounter and Umami let a browser opt itself out with a flag in local storage | `public/count.js` (`skipgc`), `src/tracker/index.ts` (`umami.disabled`) | `optOut()` exists but nothing calls it: a button on the statistics screen |
+| Other origins | Umami and GoatCounter accept any origin | `next.config.ts`, `handlers/count.go` | If an app ever needs it, a list of allowed origins, never `*` (A11) |
+| Visits | Umami ends a visit after 30 minutes and remembers it in a signed token held by the browser; GoatCounter keeps sessions for 8 hours in memory; Plausible keeps the previous day's salt so a visit survives midnight | `src/lib/collection-session.ts`, `memstore.go`, `lib/plausible/session/salts.ex` | TeleMoe's 30 minutes matches Umami. Totals are per day, so joining across midnight is not worth it |
+| Private addresses | In the ingest code read, Umami and GoatCounter store the path as sent | `src/app/api/send/route.ts`, `handlers/count.go` | Keep TeleMoe's masking and extend it to tokens (A5) |
+
+### What not to take
+
+| Idea | Why not |
+|---|---|
+| Umami's `identify` and its own visitor ids | TeleMoe keeps no lasting identifier |
+| Counterscale's `Last-Modified` trick, which counts visits through the browser's cache | It keeps a counter about the visitor on their device (`packages/server/app/analytics/collect.ts`) |
+| Plausible's blocking of data-centre addresses and referrer spam lists | Needs list files that have to be kept current; revisit if junk shows up |
+| Automation markers beyond `navigator.webdriver` (GoatCounter checks for PhantomJS, Nightmare and Selenium) | Little gain for the bytes; the server already drops bot user agents |
+
+Not read: Matomo, PostHog, Ackee, Shynet. Only the files named above were read, not whole projects.
+
