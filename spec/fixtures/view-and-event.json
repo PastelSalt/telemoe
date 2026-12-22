@@ -1,5 +1,5 @@
 {
-  "description": "A view and a declared event are stored; the address is cleaned and the event is dated by ago_ms.",
+  "description": "A view and a declared event are stored; the address is cleaned, the event is dated by ago_ms, and only the view keeps the facts about the visit.",
   "catalogue": { "app": "demo", "events": { "video_play": { "props": { "video": { "type": "id", "pattern": "^[0-9]+$" } } } } },
   "config": { "timeZone": "Asia/Tokyo" },
   "now": "2026-12-22T03:00:00.000Z",
@@ -30,7 +30,8 @@
       },
       {
         "occurred_at": "2026-12-22T03:00:00.000Z", "name": "video_play", "location": "/news", "referrer": null,
-        "campaign": null, "props": { "video": "12" }
+        "campaign": null, "device": null, "browser": null, "os": null, "language": null, "country": null,
+        "props": { "video": "12" }
       }
     ]
   }

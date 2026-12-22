@@ -77,14 +77,14 @@ The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only w
 
 ## What is stored
 
-Page location without query, fragment or identifier-like parts; referrer host; campaign tags; device class,
-browser, system, language and (if your host supplies it) country; a random per-tab session code; time on page;
-and the events and properties you declare. There is no free-text property type.
+Page location without query, fragment or identifier-like parts; with each page view, the referrer host, campaign
+tags, device class, browser, system, language and (if your host supplies it) country; a random session code; time
+on page; and the events and properties you declare. There is no free-text property type.
 
 - No IP address or User-Agent string is stored. No cookie. The only thing kept on the visitor's device is their
   opt-out choice.
-- Counting visitors is off by default. When on, it stores a hash that changes daily. That is pseudonymous data,
-  not anonymous data.
+- Counting visitors is off by default. When on, it stores a hash that changes daily, and uses it to treat page
+  loads less than 30 minutes apart as one visit. That is pseudonymous data, not anonymous data.
 - Individual events are kept 90 days, daily totals 5 years. Both are settings. Daily totals hold counts, and time
   spent per event and per property value; nothing about one visit.
 - Imported history follows the same retention. Its old visit and visitor codes are replaced with new ones.
@@ -92,6 +92,17 @@ and the events and properties you declare. There is no free-text property type.
 
 Say this, with your own settings, in your app's privacy page. TeleMoe does not make an app compliant with any law
 by itself.
+
+## What the numbers mean
+
+- **Time on page** runs only while the page is visible and focused.
+- **A view** is counted when the page is first seen (a background tab or prerendered page sends nothing until then),
+  and again when it comes back from the back/forward cache.
+- **A visit** is one session with a view. With visitor counting off, every full page load starts one, so a site of
+  separate HTML pages shows more visits than one that changes pages in the browser.
+- Automated browsers and self-declared robots are left out.
+
+The reasons and sources are in [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Develop
 

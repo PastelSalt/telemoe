@@ -237,6 +237,15 @@ describe('check', () => {
     expect(of(findings, 'warn')).toMatch(/DATABASE_URL/);
   });
 
+  test('finds its test event when visitor counting files it under an earlier visit', async () => {
+    const url = await serve({ visitors: true, clientIp: () => '203.0.113.9' });
+    await check({ root, url }); // without a database address the test event stays
+    const findings = await check({ root, url, query: db.query });
+    expect(of(findings, 'fail')).toBe('');
+    expect(of(findings, 'ok')).toMatch(/stored/);
+    expect(await db.all('telemoe_events')).toEqual([]);
+  });
+
   test('warns when collection is switched off', async () => {
     const url = await serve({ enabled: false });
     expect(of(await check({ root, url, query: db.query }), 'warn')).toMatch(/switched off/);

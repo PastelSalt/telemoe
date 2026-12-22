@@ -1,10 +1,10 @@
 // TeleMoe inside an app's own backend: one handler that serves the browser SDK, takes events and answers
 // statistics requests.
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { parseBeacon } from '../protocol/beacon.js';
 import { checkProps, keptProps, parseCatalogue, type Catalogue, type Props } from '../protocol/catalogue.js';
 import { MAX_BODY_BYTES } from '../protocol/limits.js';
-import { daySalt, insertEvents, runMaintenance, type EventRow, type Query } from '../postgres/store.js';
+import { daySalt, insertEvents, lastRolledDay, runMaintenance, type EventRow, type Query } from '../postgres/store.js';
 import { readSummary, type Summary } from '../postgres/summary.js';
 import { BOT, browserOf, deviceOf, osOf } from './classify.js';
 import { nodeAdapter } from './node.js';
@@ -38,6 +38,10 @@ export type Config = {
 
 export const NOOP_SCRIPT =
   'export function init(){const n=()=>{};return{view:n,track:n,optOut:n,optIn:n,isOptedOut:()=>false,stop:n}}';
+const tagOf = (body: string) => `"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"`;
+const TAGS = new Map([script, dashboard, NOOP_SCRIPT].map((body) => [body, tagOf(body)]));
+/** page loads of one daily visitor this close together are one visit */
+const VISIT_MS = 30 * 60_000;
 const PER_ADDRESS = 200;
 const PER_INSTANCE = 2000;
 /** an event may be this late, so a day is rolled up only this long after it ends */
@@ -92,6 +96,18 @@ export function createTeleMoe(config: Config) {
     const code = country?.(headers) ?? '';
     const ownHost = host.split(':')[0]!.toLowerCase().replace(/^www\./, '');
     const referrer = context.referrer === ownHost ? null : context.referrer;
+    const device = context.device ?? deviceOf(ua);
+    // only views are counted by these, so only views keep them
+    const facts = {
+      referrer,
+      campaign: context.campaign,
+      device,
+      browser: browserOf(ua),
+      os: osOf(ua, device),
+      language: context.language?.split('-')[0] ?? null,
+      country: /^[A-Z]{2}$/.test(code) ? code : null,
+    };
+    const none = { referrer: null, campaign: null, device: null, browser: null, os: null, language: null, country: null };
     const rows: EventRow[] = beacon.events.map((e) => ({
       app,
       environment,
@@ -100,17 +116,21 @@ export function createTeleMoe(config: Config) {
       session: beacon.session,
       visitor,
       location: e.location,
-      referrer: e.name === 'view' ? referrer : null,
-      campaign: e.name === 'view' ? context.campaign : null,
-      device: context.device ?? deviceOf(ua),
-      browser: browserOf(ua),
-      os: osOf(ua),
-      language: context.language?.split('-')[0] ?? null,
-      country: /^[A-Z]{2}$/.test(code) ? code : null,
+      ...(e.name === 'view' ? facts : none),
       duration_ms: e.durationMs,
       props: e.props,
     }));
-    await insertEvents(query, rows);
+    const ago = (ms: number) => new Date(at.getTime() - ms).toISOString();
+    const hasView = beacon.events.some((e) => e.name === 'view');
+    // visitor codes change daily, so a day back is as far as a visit can reach
+    const visit = visitor && beacon.session
+      ? {
+          app, environment, visitor, session: beacon.session,
+          ownSince: hasView ? null : ago(86_400_000),
+          activeSince: ago(hasView ? VISIT_MS : 86_400_000),
+        }
+      : null;
+    await insertEvents(query, rows, visit);
     return `ok:${rows.length}`;
   }
 
@@ -136,7 +156,8 @@ export function createTeleMoe(config: Config) {
     if (maintained.openDay === openDay || at - maintained.triedAt < 3_600_000) return;
     maintained = { openDay: maintained.openDay, triedAt: at };
     try {
-      await maintain();
+      // another instance may have done it already
+      if (((await lastRolledDay(query, app)) ?? '') < addDays(openDay, -1)) await maintain();
       maintained = { openDay, triedAt: 0 };
     } catch (error) {
       console.error('TeleMoe maintenance failed:', (error as Error).message);
@@ -201,13 +222,15 @@ export function createTeleMoe(config: Config) {
     if (params.has('stats')) return stats(request, params);
     // the dashboard holds no data; it stays available when collection is switched off
     const body = params.has('dashboard') ? dashboard : enabled ? script : NOOP_SCRIPT;
-    return new Response(body, {
-      headers: {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'public, max-age=300',
-        'x-content-type-options': 'nosniff',
-      },
-    });
+    const etag = TAGS.get(body)!;
+    const headers = {
+      'content-type': 'text/javascript; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+      'x-content-type-options': 'nosniff',
+      etag,
+    };
+    if (request.headers.get('if-none-match')?.includes(etag)) return new Response(null, { status: 304, headers });
+    return new Response(body, { headers });
   }
 
   /** An event from the app's own server code. No session, device or visitor. */

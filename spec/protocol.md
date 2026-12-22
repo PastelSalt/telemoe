@@ -14,7 +14,7 @@ A client sends one JSON body by `POST`. A server answers `204` with `X-Telemoe: 
 
 | Field | Rule |
 |---|---|
-| `session` | Random, held in memory only. |
+| `session` | Random, held in memory only. A server that counts visitors may file a batch under that visitor's visit of the last 30 minutes instead. |
 | `context.device` | `mobile`, `tablet` or `desktop`. |
 | `context.referrer` | Host name only. |
 | `context.campaign` | `source`, `medium`, `name`: up to 60 of `A-Z a-z 0-9 _ . -`. Ignored without `source`. |
@@ -25,6 +25,14 @@ A client sends one JSON body by `POST`. A server answers `204` with `X-Telemoe: 
 | `events[].props` | Declared properties only. `view` and `engagement` have none. |
 
 Limits: 16 KB body, 25 events, 8 properties, 64-character values, 128-character location.
+
+## What a client counts
+
+- Nothing is sent for a page that has not been shown (a background tab, a prerendered page).
+- A page restored from the back/forward cache is a new `view`.
+- `engagement` measures time the page was both visible and focused. Focus inside an embedded frame counts.
+- A `view` more than 30 minutes after the page was last visible starts a new `session`, without referrer or campaign.
+- An automated browser sends nothing.
 
 Unknown fields are ignored and never stored. A change that alters meaning needs `"v": 2`.
 

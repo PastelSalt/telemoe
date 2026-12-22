@@ -1,0 +1,80 @@
+{
+  "description": "With visitor counting, a second page load by the same visitor within 30 minutes joins the first visit.",
+  "catalogue": {
+    "app": "demo",
+    "events": {}
+  },
+  "config": {
+    "timeZone": "Asia/Tokyo",
+    "visitors": true
+  },
+  "before": [
+    {
+      "now": "2026-12-22T03:00:00.000Z",
+      "request": {
+        "url": "https://app.test/api/t",
+        "headers": {
+          "origin": "https://app.test",
+          "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+          "x-forwarded-for": "203.0.113.9"
+        },
+        "body": {
+          "v": 1,
+          "session": "first-load-session",
+          "events": [
+            {
+              "name": "view",
+              "location": "/",
+              "ago_ms": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "now": "2026-12-22T03:20:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": {
+      "origin": "https://app.test",
+      "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      "x-forwarded-for": "203.0.113.9"
+    },
+    "body": {
+      "v": 1,
+      "session": "second-load-session",
+      "events": [
+        {
+          "name": "view",
+          "location": "/news",
+          "ago_ms": 0
+        }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:1",
+    "rows": [
+      {
+        "location": "/",
+        "session": "first-load-session"
+      },
+      {
+        "location": "/news",
+        "session": "first-load-session"
+      }
+    ],
+    "daily": [
+      "browser Safari 1",
+      "device mobile 1",
+      "hour 2:12 2",
+      "location / 1",
+      "location /news 1",
+      "os iOS 1",
+      "views 2",
+      "visitors 1",
+      "visits 1"
+    ]
+  },
+  "maintainAt": "2026-12-22T16:00:00.000Z"
+}

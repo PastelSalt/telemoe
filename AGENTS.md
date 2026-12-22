@@ -89,6 +89,8 @@ replaces the earlier copy. Old visit and visitor codes are replaced with new ran
 ## Privacy page
 
 State, with the app's own settings: page addresses without their query; referring site; campaign tags; device,
-browser, system, language and country; a random code per browser tab; time on page; and the declared events. No IP
+browser, system, language and country; a random code per visit; time on page; the declared events; and, only if
+`visitors` is on, a daily-changing code made from the address and browser, which also joins page loads less than 30
+minutes apart into one visit. No IP
 address, no User-Agent string, no cookie. Individual events are kept 90 days and daily totals 5 years. Visitors can
 be offered an opt-out with `optOut()`. Do not claim this makes the app compliant with any law.

@@ -111,13 +111,21 @@ One path serves everything:
 
 Ingest order: enabled, bot User-Agent, `exclude`, same origin (`Origin`, else `Sec-Fetch-Site`, else `Referer`;
 none means refuse), size, parse, privacy signal, rate limit, catalogue, insert. An invalid event is dropped; the
-valid ones in the same batch are kept.
+valid ones in the same batch are kept. Referrer, campaign, device, browser, system, language and country are stored
+on views only, since only views are counted by them.
+
+With visitor counting on, a batch takes the session code of the same visitor's latest visit of the last 30 minutes
+(a batch without a view keeps its own code if it has stored events, else takes the latest). The insert does this
+itself, in one statement.
 
 Rate limit: 200 events per 5 minutes per address, per server instance, keyed with a random in-memory key. Without
 `clientIp`, one limit of 2000 for the whole instance. Best effort; v0.1 has no database quota.
 
-**Maintenance runs by itself:** the first request of a day, visit or dashboard view, starts it. It can also be
-called from a scheduled job. The dashboard shows when it last succeeded.
+**Maintenance runs by itself:** the first request of a day, visit or dashboard view, starts it. Another server
+instance later the same day sees with one query that it is done. It can also be called from a scheduled job. The
+dashboard shows when it last succeeded.
+
+Both scripts carry an `ETag`, so a browser that still has the current one gets `304` and no body.
 
 Environment variables are read by the app, not by TeleMoe.
 
@@ -132,7 +140,12 @@ t.optOut(); t.optIn(); t.isOptedOut();
 ```
 
 - The session ID is random and held in memory. The only storage is the opt-out flag, `telemoe:optout`.
-- Visible time is measured automatically and sent as `engagement` when the view ends or the page hides.
+- Time the page is visible and focused is measured automatically and sent as `engagement` when the view ends or the
+  page hides.
+- Nothing is sent before the page is first shown, or from an automated browser. A back/forward cache restore is a new
+  view. A view after 30 minutes away starts a new session.
+- Device is `desktop` unless the main pointer is coarse; then `mobile` when the screen's shorter side is under 600
+  CSS pixels, else `tablet`.
 - A view is sent at once. Other events wait up to 4 seconds, or until 25 are queued, or the page hides.
 - `sendBeacon` with a `text/plain` blob, else `fetch` with `keepalive`. Errors are swallowed.
 - Disabled or opted out: no request.

@@ -12,6 +12,17 @@ const visibility = (state: 'visible' | 'hidden') => {
   document.dispatchEvent(new Event('visibilitychange'));
 };
 let stop: Array<() => void> = [];
+let focused = true;
+/** The window gaining or losing focus. */
+const focus = (on: boolean) => {
+  focused = on;
+  window.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+};
+const restore = (persisted: boolean) => {
+  const event = new Event('pageshow');
+  Object.defineProperty(event, 'persisted', { value: persisted });
+  window.dispatchEvent(event);
+};
 const start = (options: Partial<Parameters<typeof init>[0]> = {}) => {
   const t = init({ endpoint: '/api/t', ...options });
   stop.push(t.stop);
@@ -22,6 +33,10 @@ beforeEach(() => {
   sent = [];
   vi.useFakeTimers();
   localStorage.clear();
+  // the test browser calls itself automated; a visitor's does not
+  Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
+  focused = true;
+  document.hasFocus = () => focused;
   visibility('visible');
   Object.defineProperty(navigator, 'sendBeacon', {
     configurable: true,
@@ -136,5 +151,114 @@ describe('browser SDK', () => {
     const file = 'dist/browser.min.js'; // a path: happy-dom replaces URL
     expect(existsSync(file)).toBe(true);
     expect(gzipSync(readFileSync(file)).length).toBeLessThanOrEqual(3072);
+  });
+});
+
+describe('what counts as seen', () => {
+  const time = async () => (await events()).filter((e) => e.name === 'engagement').map((e) => e.ms);
+  const views = async () => (await events()).filter((e) => e.name === 'view').length;
+
+  it('counts no time while the window is not focused, and sends nothing for losing focus', async () => {
+    start().view();
+    vi.advanceTimersByTime(1000);
+    focus(false);
+    vi.advanceTimersByTime(60_000);
+    expect(sent).toHaveLength(1);
+    focus(true);
+    vi.advanceTimersByTime(2000);
+    visibility('hidden');
+    expect(await time()).toEqual([3000]);
+  });
+
+  it('keeps counting when the focus only moves into an embedded frame', async () => {
+    start().view();
+    vi.advanceTimersByTime(1000);
+    window.dispatchEvent(new Event('blur')); // document.hasFocus() stays true
+    vi.advanceTimersByTime(1000);
+    visibility('hidden');
+    expect(await time()).toEqual([2000]);
+  });
+
+  it('asks about focus only once it has settled, as a browser moves it into a frame', async () => {
+    start().view();
+    vi.advanceTimersByTime(1000);
+    focused = false; // between leaving the window and arriving in the frame
+    window.dispatchEvent(new Event('blur'));
+    focused = true;
+    vi.advanceTimersByTime(1000);
+    visibility('hidden');
+    expect(await time()).toEqual([2000]);
+  });
+
+  it('counts a page brought back from the back/forward cache as a new view', async () => {
+    start({ location: () => '/news' }).view();
+    window.dispatchEvent(new Event('pagehide'));
+    restore(true);
+    expect(await views()).toBe(2);
+    restore(false);
+    expect(await views()).toBe(2);
+  });
+
+  it('sends nothing for a page opened in the background until it is shown', async () => {
+    visibility('hidden');
+    start().view();
+    await Promise.resolve();
+    vi.advanceTimersByTime(60_000);
+    expect(sent).toHaveLength(0);
+    visibility('visible');
+    expect(await events()).toEqual([{ name: 'view', location: '/', ago_ms: 0 }]);
+  });
+
+  it('waits for a prerendered page to be activated', async () => {
+    let prerendering = true;
+    Object.defineProperty(document, 'prerendering', { configurable: true, get: () => prerendering });
+    visibility('hidden');
+    start().view();
+    await Promise.resolve();
+    expect(sent).toHaveLength(0);
+    prerendering = false;
+    visibility('visible');
+    document.dispatchEvent(new Event('prerenderingchange'));
+    expect(await views()).toBe(1);
+    delete (document as { prerendering?: boolean }).prerendering;
+  });
+
+  it('sends nothing from an automated browser', () => {
+    Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => true });
+    const t = start();
+    t.view();
+    t.track('tap');
+    visibility('hidden');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('starts a new visit after half an hour away, not sooner', async () => {
+    const t = start();
+    t.view();
+    visibility('hidden');
+    vi.advanceTimersByTime(29 * 60_000);
+    visibility('visible');
+    t.view();
+    visibility('hidden');
+    vi.advanceTimersByTime(31 * 60_000);
+    visibility('visible');
+    t.view();
+    const sessions = (await bodies()).filter((b) => b.events.some((e: any) => e.name === 'view')).map((b) => b.session);
+    expect(sessions).toHaveLength(3);
+    expect(sessions[1]).toBe(sessions[0]);
+    expect(sessions[2]).not.toBe(sessions[0]);
+  });
+
+  it.each([
+    [true, 390, 844, 'mobile'],
+    [true, 1024, 1366, 'tablet'],
+    [false, 500, 900, 'desktop'], // a narrow window on a computer is still a computer
+  ])('tells the device from the pointer and the screen (%s %i x %i is %s)', async (coarse, width, height, device) => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: coarse } as MediaQueryList);
+    vi.spyOn(window.screen, 'width', 'get').mockReturnValue(width);
+    vi.spyOn(window.screen, 'height', 'get').mockReturnValue(height);
+    start().view();
+    expect((await bodies())[0].context.device).toBe(device);
+    vi.restoreAllMocks();
   });
 });

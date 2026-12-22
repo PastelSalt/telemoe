@@ -23,16 +23,44 @@ export type EventRow = {
   props: object | null;
 };
 
-export async function insertEvents(query: Query, rows: EventRow[]) {
-  const columns =
-    'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
+const COLUMNS =
+  'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
+const RECORDS = `jsonb_to_recordset($1::text::jsonb) as x(
+  app text, environment text, occurred_at timestamptz, name text, session text, visitor text, location text,
+  referrer text, campaign text, device text, browser text, os text, language text, country text,
+  duration_ms int, props jsonb)`;
+
+/** A counted visitor's batch from one page, so that it can join the visit the visitor is already on. */
+export type Visit = {
+  app: string;
+  environment: string;
+  visitor: string;
+  session: string;
+  /** where to look for the page's own code: null for a batch with a view, which starts from the latest visit */
+  ownSince: string | null;
+  /** the latest visit counts only if it did something after this instant */
+  activeSince: string;
+};
+
+/** Page loads of one daily visitor close enough together are one visit: the batch takes the visit's code. */
+export async function insertEvents(query: Query, rows: EventRow[], visit?: Visit | null) {
+  if (!visit) {
+    await query(`insert into telemoe_events (${COLUMNS}) select ${COLUMNS} from ${RECORDS}`, [JSON.stringify(rows)]);
+    return;
+  }
+  const theirs = 'from telemoe_events where app = $2::text and environment = $3::text and visitor = $4::text';
   await query(
-    `insert into telemoe_events (${columns})
-     select ${columns} from jsonb_to_recordset($1::text::jsonb) as x(
-       app text, environment text, occurred_at timestamptz, name text, session text, visitor text, location text,
-       referrer text, campaign text, device text, browser text, os text, language text, country text,
-       duration_ms int, props jsonb)`,
-    [JSON.stringify(rows)],
+    `with visit as (select coalesce(
+       (select session ${theirs} and session = $5::text and occurred_at > $6::timestamptz limit 1),
+       (select session ${theirs} and session is not null and occurred_at > $7::timestamptz
+          order by occurred_at desc limit 1),
+       $5::text) as code)
+     insert into telemoe_events (${COLUMNS})
+     select ${COLUMNS.replace('session', '(select code from visit)')} from ${RECORDS}`,
+    [
+      JSON.stringify(rows), visit.app, visit.environment, visit.visitor, visit.session, visit.ownSince,
+      visit.activeSince,
+    ],
   );
 }
 

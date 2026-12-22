@@ -2,6 +2,10 @@
 const OPT_OUT = 'telemoe:optout';
 const WAIT_MS = 4000;
 const MAX_BATCH = 25;
+/** Back after this long away, the next view starts a new visit. */
+const AWAY_MS = 30 * 60_000;
+/** A touch screen whose shorter side is under this is a phone. */
+const TABLET_PX = 600;
 
 export type Options = {
   /** The app's TeleMoe path, for example "/api/t". */
@@ -35,12 +39,19 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
     /* storage is blocked */
   }
 
-  const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-  const context = readContext();
+  let session = newSession();
+  let context = readContext();
   let queue: Queued[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let page = '';
-  let visibleSince: number | null = null;
+  // the clock runs while the page is visible and focused; `seen` is what it has counted and not yet reported
+  let since: number | null = null;
+  let seen = 0;
+  let shown = false;
+  let hiddenAt = 0;
+  let away = false;
+  const robot = navigator.webdriver === true;
+  const prerendering = () => (document as { prerendering?: boolean }).prerendering === true;
 
   const now = () => Math.round(performance.now());
   const here = () => {
@@ -54,7 +65,7 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
   function flush() {
     clearTimeout(timer);
     timer = undefined;
-    if (!queue.length) return;
+    if (!shown || !queue.length) return;
     const sentAt = now();
     const events = queue.map(({ at, ...e }) => ({ ...e, ago_ms: sentAt - at }));
     queue = [];
@@ -70,6 +81,8 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
   }
 
   function push(event: Omit<Queued, 'at'>) {
+    // automated browsers are not visitors; a page nobody has seen keeps one batch, and only until it is seen
+    if (robot || (!shown && queue.length >= MAX_BATCH)) return;
     queue.push({ ...event, at: now() });
     if (queue.length >= MAX_BATCH) flush();
     // the page may be closing, and then a timer never runs: send once this handler has finished
@@ -77,34 +90,84 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
     else timer ??= setTimeout(flush, WAIT_MS);
   }
 
-  /** Visible time since the last report, as an event for the page it was spent on. */
+  /** Starts or pauses the clock. Focus inside an embedded frame still counts as focus. */
+  function watch() {
+    if (document.visibilityState !== 'hidden' && document.hasFocus()) since ??= now();
+    else if (since !== null) {
+      seen += now() - since;
+      since = null;
+    }
+  }
+  /** Time on the page since the last report, as an event for the page it was spent on. */
   function report() {
-    const ms = visibleSince === null ? 0 : now() - visibleSince;
-    visibleSince = null;
+    const ms = seen + (since === null ? 0 : now() - since);
+    seen = 0;
+    since = null;
     if (ms > 0 && page && !optedOut) push({ name: 'engagement', location: page, ms });
   }
-  const resume = () => {
-    if (document.visibilityState !== 'hidden') visibleSince ??= now();
-  };
+  /** The first time the page can be seen: what it queued until now counts from this moment. */
+  function show() {
+    if (shown || prerendering() || document.visibilityState === 'hidden') return;
+    shown = true;
+    for (const event of queue) event.at = now();
+    flush();
+  }
+  function returned() {
+    if (hiddenAt && Date.now() - hiddenAt > AWAY_MS) away = true;
+    hiddenAt = 0;
+  }
+  // focus on its way into a frame is briefly nowhere, so look once it has arrived
+  const blurred = () => void setTimeout(watch);
   const leave = () => {
     report();
     flush();
   };
-  const onVisibility = () => (document.visibilityState === 'hidden' ? leave() : resume());
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      leave();
+      hiddenAt = Date.now();
+    } else {
+      returned();
+      show();
+      watch();
+    }
+  };
 
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', leave);
-  window.addEventListener('pageshow', resume);
+  function view(next?: string) {
+    if (optedOut) return;
+    report();
+    if (document.visibilityState !== 'hidden') returned();
+    if (away) {
+      away = false;
+      flush(); // what was queued belongs to the earlier visit
+      session = newSession();
+      context = { ...context, referrer: undefined, campaign: undefined };
+    }
+    page = next ?? here();
+    watch();
+    push({ name: 'view', location: page });
+    flush();
+  }
+  /** Back from the back/forward cache, the page is seen again without loading again. */
+  const onPageShow = (event: PageTransitionEvent) => {
+    show();
+    if (event.persisted && page) view(page);
+    else watch();
+  };
+
+  const listeners: [EventTarget, string, (event: never) => void][] = [
+    [document, 'visibilitychange', onVisibility],
+    [document, 'prerenderingchange', onVisibility],
+    [window, 'focus', watch],
+    [window, 'blur', blurred],
+    [window, 'pagehide', leave],
+    [window, 'pageshow', onPageShow],
+  ];
+  for (const [target, type, listener] of listeners) target.addEventListener(type, listener as EventListener);
+  show();
 
   return {
-    view(next) {
-      if (optedOut) return;
-      report();
-      page = next ?? here();
-      resume();
-      push({ name: 'view', location: page });
-      flush();
-    },
+    view,
     track(name, props, extra) {
       if (!optedOut) push({ name, location: page || here(), ms: extra?.ms, props });
     },
@@ -128,18 +191,20 @@ export function init({ endpoint, location, enabled = true, debug = false }: Opti
     isOptedOut: () => optedOut,
     stop() {
       leave();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', leave);
-      window.removeEventListener('pageshow', resume);
+      for (const [target, type, listener] of listeners) target.removeEventListener(type, listener as EventListener);
     },
   };
 }
 
+const newSession = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 /** Coarse facts about the visit. The referrer is a host name only, and never the app's own. */
 function readContext() {
-  const width = window.innerWidth;
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  const side = Math.min(window.screen.width, window.screen.height);
   const context: Record<string, unknown> = {
-    device: width < 768 ? 'mobile' : width < 1100 ? 'tablet' : 'desktop',
+    device: !touch ? 'desktop' : side < TABLET_PX ? 'mobile' : 'tablet',
     locale: navigator.language?.split('-').slice(0, 2).join('-'),
   };
   try {

@@ -39,34 +39,38 @@ export type SummaryInput = {
 export async function readSummary(query: Query, o: SummaryInput): Promise<Summary> {
   const from = o.days[0]!;
   const rolled = await lastRolledDay(query, o.app);
-  let rawFrom = from;
-  let rows: Record<string, unknown>[] = [];
   // daily totals hold production only; other environments are read from raw events
-  if (o.environment === 'production' && rolled && rolled >= from) {
-    rows = await query(
-      `select to_char(day, 'YYYY-MM-DD') as day, metric, dimension, value from telemoe_daily
-       where app = $1::text and day >= $2::date and day < $3::date and day <= $4::date and metric <> '_rolled'`,
-      [o.app, from, o.dayAfter, rolled],
-    );
-    rawFrom = o.days.find((d) => d > rolled) ?? o.dayAfter;
-  }
-  if (rawFrom < o.dayAfter) {
-    const raw = await query(`${AGGREGATE} select day, metric, dimension, value from m where value > 0`, [
-      o.app, o.timeZone, o.environment, rawFrom, o.dayAfter,
-    ]);
-    rows = rows.concat(raw);
-  }
-  const [active] = await query(
-    `select count(distinct session) as n from telemoe_events
-     where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
-    [o.app, o.environment, o.activeSince],
-  );
-  const [late] = await query(
-    `select exists (select 1 from telemoe_events where app = $1::text and environment = 'production'
-       and occurred_at < ($2::date)::timestamp at time zone $3::text
-       and ($4::date is null or occurred_at >= ($4::date + 1)::timestamp at time zone $3::text)) as overdue`,
-    [o.app, o.overdueBefore, o.timeZone, rolled],
-  );
+  const totalled = o.environment === 'production' && rolled !== null && rolled >= from;
+  const rawFrom = totalled ? (o.days.find((d) => d > rolled) ?? o.dayAfter) : from;
+  const [daily, raw, [active], [late]] = await Promise.all([
+    // added up by the database; only the counts shown per day keep their day
+    totalled
+      ? query(
+          `select case when metric in ('views', 'visits', 'visitors') then to_char(day, 'YYYY-MM-DD') else '' end as day,
+             metric, dimension, sum(value) as value from telemoe_daily
+           where app = $1::text and day >= $2::date and day < $3::date and day <= $4::date and metric <> '_rolled'
+           group by 1, 2, 3`,
+          [o.app, from, o.dayAfter, rolled],
+        )
+      : [],
+    rawFrom < o.dayAfter
+      ? query(`${AGGREGATE} select day, metric, dimension, value from m where value > 0`, [
+          o.app, o.timeZone, o.environment, rawFrom, o.dayAfter,
+        ])
+      : [],
+    query(
+      `select count(distinct session) as n from telemoe_events
+       where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
+      [o.app, o.environment, o.activeSince],
+    ),
+    query(
+      `select exists (select 1 from telemoe_events where app = $1::text and environment = 'production'
+         and occurred_at < ($2::date)::timestamp at time zone $3::text
+         and ($4::date is null or occurred_at >= ($4::date + 1)::timestamp at time zone $3::text)) as overdue`,
+      [o.app, o.overdueBefore, o.timeZone, rolled],
+    ),
+  ]);
+  const rows: Record<string, unknown>[] = [...daily, ...raw];
   const list = rows.map((r) => ({ ...r, value: Number(r.value) }) as DayRow);
   return {
     ...shape(list, o),

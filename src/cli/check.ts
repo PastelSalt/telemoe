@@ -97,9 +97,11 @@ export async function check({ root, url, query }: { root: string; url: string; q
   else if (!query)
     warn('a test page view was accepted but not confirmed or removed: set DATABASE_URL to the app’s database');
   else {
-    const [row] = await query('select count(*)::int as n from telemoe_events where session = $1::text', [session]);
+    // by address, not session: with visitor counting the server may file it under an earlier check's visit
+    const where = `from telemoe_events where location = '/telemoe-check'`;
+    const [row] = await query(`select count(*)::int as n ${where}`, []);
     if (row?.n) {
-      await query('delete from telemoe_events where session = $1::text', [session]);
+      await query(`delete ${where}`, []);
       ok('a test event was stored, read back and removed');
     } else
       fail('the app accepted a test event, but it is not here: the app uses a different database than DATABASE_URL');

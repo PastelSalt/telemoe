@@ -150,6 +150,108 @@ describe('visitors', () => {
   });
 });
 
+describe('visits across page loads', () => {
+  const withVisitors = (extra: Partial<Config> = {}) =>
+    make({ visitors: true, clientIp: (h) => h.get('x-ip') ?? '', ...extra });
+  const load = (telemoe: ReturnType<typeof make>, session: string, ip = '203.0.113.9', headers = {}) =>
+    telemoe.handle(view('/', { session, headers: { 'x-ip': ip, ...headers } }));
+  const sessions = async () => (await db.all('telemoe_events')).map((r) => r.session);
+  const later = (minutes: number) => (clock = new Date(clock.getTime() + minutes * 60_000));
+
+  it('joins a visitor’s page loads that are within half an hour of each other into one visit', async () => {
+    const telemoe = withVisitors();
+    await load(telemoe, 'first-load');
+    later(20);
+    await load(telemoe, 'second-load');
+    later(20); // 40 minutes after the first, 20 after the last
+    await load(telemoe, 'third-load');
+    expect(await sessions()).toEqual(['first-load', 'first-load', 'first-load']);
+    const s = await telemoe.summary({ from: '2026-12-22', to: '2026-12-22' });
+    expect(s.totals).toMatchObject({ views: 3, visits: 1, bounces: 0 });
+  });
+
+  it('starts a new visit after half an hour, and for another visitor', async () => {
+    const telemoe = withVisitors();
+    await load(telemoe, 'first-load');
+    await load(telemoe, 'someone-else', '198.51.100.7');
+    later(31);
+    await load(telemoe, 'much-later');
+    expect(await sessions()).toEqual(['first-load', 'someone-else', 'much-later']);
+  });
+
+  it('links nothing without visitor counting, or for a browser that asks not to be followed', async () => {
+    await load(make(), 'first-load');
+    await load(make(), 'second-load');
+    await load(withVisitors(), 'third-load', '203.0.113.9', { 'sec-gpc': '1' });
+    await load(withVisitors(), 'fourth-load', '203.0.113.9', { 'sec-gpc': '1' });
+    expect(await sessions()).toEqual(['first-load', 'second-load', 'third-load', 'fourth-load']);
+  });
+});
+
+describe('robots and devices', () => {
+  const ua = (value: string) => view('/', { headers: { 'user-agent': value } });
+
+  it('records a CUBOT phone, whose name only looks like a robot’s', async () => {
+    const phone = 'Mozilla/5.0 (Linux; Android 11; CUBOT KINGKONG 5) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36';
+    expect(await outcome(make(), ua(phone))).toBe('ok:1');
+  });
+
+  it.each(['okhttp/4.12.0', 'Java/17.0.2', 'Apache-HttpClient/4.5', 'UptimeRobot/2.0', 'Pingdom.com_checker', 'PhantomJS/2.1'])(
+    'drops %s',
+    async (value) => {
+      expect(await outcome(make(), ua(value))).toBe('dropped:bot');
+    },
+  );
+
+  it('lists an iPad that says it is a Mac under iOS', async () => {
+    const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15';
+    await make().handle(view('/', { context: { device: 'tablet' }, headers: { 'user-agent': ipad } }));
+    expect((await db.all('telemoe_events'))[0]).toMatchObject({ device: 'tablet', os: 'iOS' });
+  });
+
+  it('stores the facts about a visit on views only', async () => {
+    await make({ country: () => 'JP' }).handle(
+      beacon([{ name: 'view', location: '/' }, { name: 'video_play', location: '/', props: { video: '1' } }], {
+        context: { locale: 'ja' },
+      }),
+    );
+    const [, event] = await db.all('telemoe_events');
+    expect(event).toMatchObject({
+      name: 'video_play', device: null, browser: null, os: null, language: null, country: null,
+    });
+  });
+});
+
+describe('less work', () => {
+  it('asks once whether the day’s housekeeping is done when a new server instance starts', async () => {
+    let asked = 0;
+    const counted: Config['query'] = (sql, params) => ((asked += 1), db.query(sql, params));
+    await make({ query: counted }).handle(view()); // the app's first day
+    clock = new Date('2026-12-23T03:00:00Z');
+    await make({ query: counted }).handle(view()); // the first instance of the next day does the housekeeping
+    asked = 0;
+    await make({ query: counted }).handle(view('/', { session: 'another-session' }));
+    expect(asked).toBe(2); // the insert and the question
+  });
+
+  it('answers 304 to a browser that already has the script', async () => {
+    const get = (search: string, etag?: string | null, extra: Partial<Config> = {}) =>
+      make(extra).handle(
+        new Request(`https://app.test/api/t${search}`, { headers: etag ? { 'if-none-match': etag } : {} }),
+      );
+    for (const search of ['', '?dashboard']) {
+      const tag = (await get(search)).headers.get('etag');
+      expect(tag).toBeTruthy();
+      const again = await get(search, tag);
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe('');
+    }
+    // switched off, the script is another one
+    const tag = (await get('')).headers.get('etag');
+    expect((await get('', tag, { enabled: false })).status).toBe(200);
+  });
+});
+
 describe('GET', () => {
   it('serves the SDK, or a script that does nothing when disabled', async () => {
     const script = await (await make().handle(new Request('https://app.test/api/t'))).text();

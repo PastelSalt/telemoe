@@ -1,6 +1,7 @@
 // Coarse facts from a User-Agent string, which is then thrown away. After aqua-iro-archive.
+// CUBOT is a phone maker, not a robot.
 export const BOT =
-  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|embedly|curl|wget|python|node-fetch|axios|go-http|playwright/i;
+  /(?<! cu)bot|crawl|spider|slurp|headless|phantomjs|lighthouse|pagespeed|pingdom|preview|facebookexternalhit|embedly|curl|wget|python|node-fetch|axios|go-http|okhttp|apache-httpclient|\bjava\/|playwright/i;
 
 export function browserOf(ua: string) {
   if (/\bLine\//i.test(ua)) return 'LINE app';
@@ -15,8 +16,10 @@ export function browserOf(ua: string) {
   return 'Other';
 }
 
-export function osOf(ua: string) {
+/** `device` is what the client saw: an iPad calls itself a Mac, but has a touch screen. */
+export function osOf(ua: string, device?: string | null) {
   if (/iPhone|iPad|iPod/.test(ua)) return 'iOS';
+  if (device === 'tablet' && /Macintosh/.test(ua)) return 'iOS';
   if (/Android/.test(ua)) return 'Android';
   if (/Windows/.test(ua)) return 'Windows';
   if (/Mac OS X/.test(ua)) return 'macOS';

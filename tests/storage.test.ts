@@ -137,3 +137,25 @@ describe('maintenance', () => {
     expect(await has()).toBe(false);
   });
 });
+
+describe('a long range', () => {
+  it('is added up by the database: a row for each thing counted, not for each day of it', async () => {
+    await db.db.exec(`
+      insert into telemoe_daily (app, day, metric, dimension, value)
+      select 'demo', date '2026-01-01' + d, m, x, 2 from generate_series(0, 299) d,
+        (values ('views', ''), ('visits', ''), ('location', '/'), ('location', '/news'), ('country', 'JP'),
+                ('device', 'mobile'), ('browser', 'Safari'), ('os', 'iOS'), ('language', 'ja'), ('_rolled', '')) t(m, x)`);
+    let rows = 0;
+    const counted: Config['query'] = async (sql, params) => {
+      const result = await db.query(sql, params);
+      rows += result.length;
+      return result;
+    };
+    at('2026-10-28T03:00:00Z');
+    const s = await make({ query: counted }).summary({ from: '2026-01-01', to: '2026-10-27' });
+    expect(s.totals).toMatchObject({ views: 600, visits: 600 });
+    expect(s.top.location).toEqual([{ value: '/', count: 600 }, { value: '/news', count: 600 }]);
+    expect(s.days[0]).toMatchObject({ day: '2026-01-01', views: 2, visits: 2 });
+    expect(rows).toBeLessThan(650); // two numbers for each of 300 days, and a few totals
+  });
+});

@@ -17,12 +17,14 @@ beforeEach(() => db.reset());
 
 describe('fixtures', () => {
   it.each(fixtures)('$name', async (f) => {
-    const telemoe = createTeleMoe({
-      catalogue: f.catalogue, query: db.query, now: () => new Date(f.now), ...f.config,
-    });
-    const response = await telemoe.handle(
-      new Request(f.request.url, { method: 'POST', headers: f.request.headers, body: JSON.stringify(f.request.body) }),
-    );
+    // a fixture that counts visitors takes their address from x-forwarded-for
+    const config = { ...f.config, clientIp: (h: Headers) => h.get('x-forwarded-for') ?? '' };
+    const post = ({ now, request }: typeof f) =>
+      createTeleMoe({ catalogue: f.catalogue, query: db.query, now: () => new Date(now), ...config }).handle(
+        new Request(request.url, { method: 'POST', headers: request.headers, body: JSON.stringify(request.body) }),
+      );
+    for (const earlier of f.before ?? []) await post(earlier);
+    const response = await post(f);
     expect(response.headers.get('x-telemoe')).toBe(f.expect.outcome);
     const rows = await db.all('telemoe_events');
     expect(rows).toHaveLength(f.expect.rows.length);
@@ -30,7 +32,7 @@ describe('fixtures', () => {
     if (!f.expect.daily) return;
     // what is left once the day has ended and been totalled
     const later = createTeleMoe({
-      catalogue: f.catalogue, query: db.query, now: () => new Date(f.maintainAt), ...f.config,
+      catalogue: f.catalogue, query: db.query, now: () => new Date(f.maintainAt), ...config,
     });
     await later.maintain();
     const daily = (await db.all('telemoe_daily')).filter((r) => r.metric !== '_rolled');
