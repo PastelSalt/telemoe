@@ -1,6 +1,6 @@
 node_modules/
 dist/
-src/server/script.generated.ts
+src/server/*.generated.ts
 .env*
 !.env.example
 # Private review: names weaknesses in live sites.

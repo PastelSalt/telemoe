@@ -171,9 +171,22 @@ describe('GET', () => {
     expect((await ok.json()).days).toHaveLength(30);
   });
 
+  it('serves the dashboard, even while collection is off', async () => {
+    const response = await make({ enabled: false }).handle(new Request('https://app.test/api/t?dashboard'));
+    expect(await response.text()).toContain('telemoe-dashboard');
+  });
+
+  it('counts "days" back from today in the app’s time zone', async () => {
+    clock = new Date('2026-12-22T20:00:00Z'); // already the 23rd in Tokyo
+    const telemoe = make({ authorize: () => true });
+    const response = await telemoe.handle(new Request('https://app.test/api/t?stats&days=7'));
+    const { days } = await response.json();
+    expect([days[0].day, days.at(-1).day]).toEqual(['2026-12-17', '2026-12-23']);
+  });
+
   it('answers 400 for impossible ranges', async () => {
     const telemoe = make({ authorize: () => true });
-    for (const range of ['from=2026-02-31', 'from=1000-01-01', 'from=2026-12-23&to=2026-12-01', 'to=soon'])
+    for (const range of ['from=2026-02-31', 'from=1000-01-01', 'from=2026-12-23&to=2026-12-01', 'to=soon', 'days=0', 'days=99999'])
       expect((await telemoe.handle(new Request(`https://app.test/api/t?stats&${range}`))).status).toBe(400);
   });
 });

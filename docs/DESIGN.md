@@ -1,6 +1,6 @@
 # TeleMoe v0.1 design
 
-Status: **approved** 2026-12-22. Build step 1 (collect) is written; steps 2 to 6 are not. This file is meant to be
+Status: **approved** 2026-12-22. Build steps 1 (collect) and 2 (see) are written; steps 3 to 6 are not. This file is meant to be
 public with the code.
 
 ## Intent
@@ -147,7 +147,7 @@ t.optOut(); t.optIn(); t.isOptedOut();
 - Takes the page's font and text colour and follows light or dark. `--telemoe-accent`, `--telemoe-surface`,
   `--telemoe-border` and `--telemoe-muted` set the rest; `::part()` allows deeper changes.
 - English and Japanese, with labels an app can override.
-- Charts are inline SVG with a table behind them. CSV export, with spreadsheet formulas neutralised.
+- Charts are plain HTML and CSS with a table behind them. CSV export, with spreadsheet formulas neutralised.
 - Warnings at the top: no backup, stale backup, maintenance not run.
 
 ## Protocol version 1
@@ -238,6 +238,8 @@ backup older than 14 days counts as missing. It does not back up the rest of the
   events: [{ name, count, ms, props }],    // days already pruned have kept props only
   activeNow: 3,
   maintainedThrough: '2026-12-21',         // null: maintenance has never run
+  maintenanceOverdue: false,
+  retention: { rawDays: 90, dailyYears: 5 },
   backupAt: null
 }
 ```

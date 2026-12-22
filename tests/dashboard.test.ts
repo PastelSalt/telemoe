@@ -1,0 +1,112 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buckets, toCsv, weekHours } from '../src/dashboard/data.js';
+import '../src/dashboard/index.js';
+import type { Summary } from '../src/postgres/summary.js';
+
+const day = (d: string, visits: number) => ({ day: d, views: visits * 2, visits, visitors: null });
+const summary = (extra: Partial<Summary> = {}): Summary => ({
+  totals: { views: 6, visits: 3, visitors: null, bounces: 1, avgVisitMs: 65_000 },
+  days: [day('2026-11-30', 1), day('2026-12-01', 2)],
+  top: {
+    location: [{ value: '/<img src=x onerror=alert(1)>', count: 4 }],
+    referrer: [], campaign: [], country: [{ value: 'JP', count: 2 }], device: [{ value: 'mobile', count: 3 }],
+    browser: [], os: [], language: [], hour: [{ value: '1:9', count: 4 }],
+  },
+  events: [{ name: 'video_play', count: 2, ms: 0, props: { video: [{ value: '=HYPERLINK(1)', count: 2 }] } }],
+  activeNow: 1,
+  maintainedThrough: '2026-11-30',
+  maintenanceOverdue: false,
+  retention: { rawDays: 90, dailyYears: 5 },
+  backupAt: null,
+  ...extra,
+});
+
+const show = async (response: () => Response, attributes: Record<string, string> = {}) => {
+  const fetch = vi.fn(async (_url: string) => response());
+  vi.stubGlobal('fetch', fetch);
+  const element = document.createElement('telemoe-dashboard');
+  element.setAttribute('endpoint', '/api/t');
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  document.body.append(element);
+  await vi.waitFor(() => expect(element.shadowRoot!.querySelector('[data-loading]')).toBeNull());
+  return { element, root: element.shadowRoot!, fetch, text: () => element.shadowRoot!.textContent! };
+};
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+describe('dashboard data', () => {
+  it('adds days into weeks that start on Monday, and into months', () => {
+    const days = [day('2026-11-29', 1), day('2026-11-30', 2), day('2026-12-01', 4)];
+    expect(buckets(days, 'week', 'visits')).toEqual([
+      { key: '2026-11-23', value: 1 },
+      { key: '2026-11-30', value: 6 },
+    ]);
+    expect(buckets(days, 'month', 'views')).toEqual([
+      { key: '2026-11', value: 6 },
+      { key: '2026-12', value: 8 },
+    ]);
+  });
+
+  it('puts hours in a week that starts on Monday', () => {
+    const week = weekHours([{ value: '1:9', count: 4 }, { value: '0:23', count: 1 }]);
+    expect(week[0]![9]).toBe(4);
+    expect(week[6]![23]).toBe(1);
+  });
+
+  it('neutralises spreadsheet formulas in the CSV', () => {
+    const csv = toCsv(summary({ events: [{ name: 'e', count: 1, ms: 0, props: {} }] }));
+    expect(csv).toContain('location,/<img src=x onerror=alert(1)>,count,4');
+    const formula = toCsv(summary({ top: { ...summary().top, referrer: [{ value: '=1+1,a', count: 1 }] } }));
+    expect(formula).toContain(`referrer,"'=1+1,a",count,1`);
+  });
+});
+
+describe('<telemoe-dashboard>', () => {
+  it('shows the numbers, asking for 30 days', async () => {
+    const { text, fetch } = await show(() => Response.json(summary()));
+    expect(fetch.mock.calls[0]![0]).toBe('/api/t?stats&days=30');
+    for (const part of ['Visits', '33%', '1m 5s', 'Japan', 'Mobile', 'video_play', 'Telemetry powered by TeleMoe'])
+      expect(text()).toContain(part);
+    expect(text()).not.toContain('Visitors');
+  });
+
+  it('treats everything it shows as text', async () => {
+    const { root, text } = await show(() => Response.json(summary()));
+    expect(root.querySelector('img')).toBeNull();
+    expect(text()).toContain('<img src=x onerror=alert(1)>');
+  });
+
+  it('asks for another range when one is chosen', async () => {
+    const { root, fetch } = await show(() => Response.json(summary()));
+    [...root.querySelectorAll('button')].find((b) => b.textContent === '5 years')!.click();
+    await vi.waitFor(() => expect(root.querySelector('[data-loading]')).toBeNull());
+    expect(fetch.mock.calls[1]![0]).toBe('/api/t?stats&days=1826');
+    const month = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Month')!;
+    expect(month.getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('.readout')!.textContent).toBe('Highest: 2026-12: 2');
+  });
+
+  it('warns about a missing or old backup and about overdue maintenance', async () => {
+    expect((await show(() => Response.json(summary()))).text()).toContain('No backup');
+    const old = await show(() => Response.json(summary({ backupAt: '2020-01-01T00:00:00Z', maintenanceOverdue: true })));
+    expect(old.text()).toContain('more than 14 days old');
+    expect(old.text()).toContain('Maintenance');
+    const fresh = await show(() => Response.json(summary({ backupAt: new Date().toISOString() })));
+    expect(fresh.text()).not.toMatch(/backup/i);
+  });
+
+  it('says when the viewer is not allowed, or loading fails', async () => {
+    expect((await show(() => new Response(null, { status: 403 }))).text()).toContain('not signed in');
+    expect((await show(() => new Response(null, { status: 500 }))).text()).toContain('Could not load');
+  });
+
+  it('speaks Japanese, and lets the app rename things', async () => {
+    const { element, text } = await show(() => Response.json(summary()), { lang: 'ja' });
+    expect(text()).toContain('訪問');
+    (element as HTMLElement & { labels: object }).labels = { 'event.video_play': '動画再生' };
+    expect(text()).toContain('動画再生');
+  });
+});

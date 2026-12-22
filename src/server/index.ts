@@ -9,6 +9,7 @@ import { readSummary, type Summary } from '../postgres/summary.js';
 import { BOT, browserOf, deviceOf, osOf } from './classify.js';
 import { nodeAdapter } from './node.js';
 import { rateLimiter } from './ratelimit.js';
+import dashboard from './dashboard.generated.js';
 import script from './script.generated.js';
 import { addDays, dayClock, daysBetween, isDay } from './time.js';
 
@@ -144,6 +145,7 @@ export function createTeleMoe(config: Config) {
 
   async function summary(range: { from: string; to: string; environment?: string }) {
     const { from, to } = range;
+    const at = now();
     const longest = Math.ceil(dailyYears * 366);
     if (!isDay(from) || !isDay(to) || from > to || daysBetween(from, to) > longest)
       throw new RangeError('TeleMoe: "from" and "to" must be YYYY-MM-DD, in order, within the retention period');
@@ -154,8 +156,10 @@ export function createTeleMoe(config: Config) {
       environment: range.environment ?? 'production',
       days,
       dayAfter: addDays(to, 1),
-      activeSince: new Date(now().getTime() - 5 * 60_000).toISOString(),
+      activeSince: new Date(at.getTime() - 5 * 60_000).toISOString(),
+      overdueBefore: addDays(localDay(at), -1),
       visitors,
+      retention: { rawDays, dailyYears },
     });
   }
 
@@ -165,9 +169,12 @@ export function createTeleMoe(config: Config) {
     await maintainWhenDue();
     const today = localDay(now());
     const to = params.get('to') ?? today;
+    // "days" counts back from "to", so a viewer in another time zone need not know what today is here
+    const count = Number(params.get('days') ?? 30);
+    const span = Number.isInteger(count) && count >= 1 && count <= 4000 ? count : 0;
     try {
       const result = await summary({
-        from: params.get('from') ?? (isDay(to) ? addDays(to, -29) : ''),
+        from: params.get('from') ?? (isDay(to) && span ? addDays(to, 1 - span) : ''),
         to,
         environment: params.get('environment') ?? undefined,
       });
@@ -192,8 +199,9 @@ export function createTeleMoe(config: Config) {
     if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
     const params = new URL(request.url).searchParams;
     if (params.has('stats')) return stats(request, params);
-    if (params.has('dashboard')) return new Response(null, { status: 404 }); // the dashboard is not built yet
-    return new Response(enabled ? script : NOOP_SCRIPT, {
+    // the dashboard holds no data; it stays available when collection is switched off
+    const body = params.has('dashboard') ? dashboard : enabled ? script : NOOP_SCRIPT;
+    return new Response(body, {
       headers: {
         'content-type': 'text/javascript; charset=utf-8',
         'cache-control': 'public, max-age=300',

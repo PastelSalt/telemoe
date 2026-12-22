@@ -11,6 +11,9 @@ export type Summary = {
   events: { name: string; count: number; ms: number; props: Record<string, Count[]> }[];
   activeNow: number;
   maintainedThrough: string | null;
+  /** a day that ended more than a day ago is still not in the daily totals */
+  maintenanceOverdue: boolean;
+  retention: { rawDays: number; dailyYears: number };
   backupAt: string | null;
 };
 const DIMENSIONS = [
@@ -26,7 +29,10 @@ export type SummaryInput = {
   days: string[];
   dayAfter: string;
   activeSince: string;
+  /** production events before this day should be rolled up by now */
+  overdueBefore: string;
   visitors: boolean;
+  retention: Summary['retention'];
 };
 
 export async function readSummary(query: Query, o: SummaryInput): Promise<Summary> {
@@ -54,8 +60,21 @@ export async function readSummary(query: Query, o: SummaryInput): Promise<Summar
      where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
     [o.app, o.environment, o.activeSince],
   );
+  const [late] = await query(
+    `select exists (select 1 from telemoe_events where app = $1::text and environment = 'production'
+       and occurred_at < ($2::date)::timestamp at time zone $3::text
+       and ($4::date is null or occurred_at >= ($4::date + 1)::timestamp at time zone $3::text)) as overdue`,
+    [o.app, o.overdueBefore, o.timeZone, rolled],
+  );
   const list = rows.map((r) => ({ ...r, value: Number(r.value) }) as DayRow);
-  return { ...shape(list, o), activeNow: Number(active?.n ?? 0), maintainedThrough: rolled, backupAt: null };
+  return {
+    ...shape(list, o),
+    activeNow: Number(active?.n ?? 0),
+    maintainedThrough: rolled,
+    maintenanceOverdue: late?.overdue === true,
+    retention: o.retention,
+    backupAt: null,
+  };
 }
 
 function shape(rows: DayRow[], o: SummaryInput) {

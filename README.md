@@ -3,8 +3,8 @@
 Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL database, no third-party
 service. A Moeko Works project.
 
-**Status:** early. Collecting and summarising work. The dashboard, the `init`/`check` commands, the importer and
-backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
+**Status:** early. Collecting, summarising and the statistics screen work. The `init`/`check` commands, the importer
+and backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
 
 ## Use
 
@@ -48,7 +48,20 @@ analytics.track('language_switch', { to: 'en' });
 
 With a bundler, `import { init } from 'telemoe/browser'` instead.
 
-`GET /api/t?stats&from=2026-12-01&to=2026-12-31` returns the numbers to whoever `authorize` allows.
+## Statistics screen
+
+On a page of your admin area:
+
+```html
+<telemoe-dashboard endpoint="/api/t"></telemoe-dashboard>
+<script type="module" src="/api/t?dashboard"></script>
+```
+
+It takes the page's font and text colour, so it follows light and dark. `--telemoe-accent`, `--telemoe-surface`,
+`--telemoe-border`, `--telemoe-muted` and `::part(tile | card | chart | button | warning)` change the rest. English
+and Japanese (`lang="ja"`); set `element.labels` to rename things.
+
+The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only whoever `authorize` allows.
 
 ## What is stored
 

@@ -64,6 +64,8 @@ describe('summary', () => {
     ]);
     expect(s.activeNow).toBe(2);
     expect(s.backupAt).toBeNull();
+    expect(s.maintenanceOverdue).toBe(false);
+    expect(s.retention).toEqual({ rawDays: 90, dailyYears: 5 });
   });
 
   it('gives the same numbers after roll-up and after pruning', async () => {
@@ -72,14 +74,15 @@ describe('summary', () => {
     await visitOn(telemoe, '2026-12-20');
     at('2026-12-22T03:00:00Z');
     const numbers = async () => {
-      const { activeNow, maintainedThrough, ...rest } = await telemoe.summary(range);
+      const { activeNow, maintainedThrough, maintenanceOverdue, ...rest } = await telemoe.summary(range);
       return rest;
     };
     const before = await numbers();
     expect(before.totals.views).toBe(6);
+    expect((await telemoe.summary(range)).maintenanceOverdue).toBe(true);
     await telemoe.maintain();
     await telemoe.maintain();
-    expect((await telemoe.summary(range)).maintainedThrough).toBe('2026-12-21');
+    expect(await telemoe.summary(range)).toMatchObject({ maintainedThrough: '2026-12-21', maintenanceOverdue: false });
     expect(await numbers()).toEqual(before);
 
     at('2027-05-01T03:00:00Z'); // past the 90 days of raw events

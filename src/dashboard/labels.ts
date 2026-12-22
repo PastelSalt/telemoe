@@ -1,0 +1,36 @@
+export const en = {
+  title: 'Statistics',
+  today: 'Today', d7: '7 days', d30: '30 days', d90: '90 days', y1: '1 year', y5: '5 years',
+  day: 'Day', week: 'Week', month: 'Month',
+  visitors: 'Visitors', visits: 'Visits', views: 'Page views', bounce: 'Bounce rate', time: 'Average visit',
+  active: 'On the site now',
+  location: 'Pages', referrer: 'Referrers', campaign: 'Campaigns', country: 'Countries', device: 'Devices',
+  browser: 'Browsers', os: 'Systems', language: 'Languages', hours: 'Busiest hours', events: 'Events',
+  mobile: 'Mobile', tablet: 'Tablet', desktop: 'Desktop',
+  peak: 'Highest', table: 'Show as table', date: 'Date', total: 'Total time',
+  refresh: 'Refresh', csv: 'Download CSV', loading: 'Loading…', empty: 'No visits in this period yet.',
+  denied: 'You are not signed in to see these statistics.', failed: 'Could not load statistics.',
+  noBackup: 'No backup of these statistics is set up.',
+  oldBackup: 'The last backup of these statistics is more than 14 days old.',
+  overdue: 'Maintenance is overdue: finished days have not been added to the daily totals.',
+  kept: 'Individual events are kept {days} days, daily totals {years} years.',
+};
+export type Labels = typeof en;
+
+export const ja: Labels = {
+  title: 'アクセス統計',
+  today: '今日', d7: '7日間', d30: '30日間', d90: '90日間', y1: '1年', y5: '5年',
+  day: '日', week: '週', month: '月',
+  visitors: '訪問者', visits: '訪問', views: 'ページビュー', bounce: '直帰率', time: '平均滞在時間',
+  active: '現在の訪問者',
+  location: 'ページ', referrer: '参照元', campaign: 'キャンペーン', country: '国', device: '端末',
+  browser: 'ブラウザ', os: 'OS', language: '言語', hours: '時間帯', events: 'イベント',
+  mobile: 'スマートフォン', tablet: 'タブレット', desktop: 'パソコン',
+  peak: '最高', table: '表で見る', date: '日付', total: '合計時間',
+  refresh: '更新', csv: 'CSVを保存', loading: '読み込み中…', empty: 'この期間の訪問はまだありません。',
+  denied: '統計を見るにはサインインが必要です。', failed: '統計を読み込めませんでした。',
+  noBackup: '統計のバックアップが設定されていません。',
+  oldBackup: '最後のバックアップから14日以上経っています。',
+  overdue: 'メンテナンスが遅れています。終了した日が日次集計に反映されていません。',
+  kept: '個別のイベントは{days}日間、日次の合計は{years}年間保存します。',
+};
