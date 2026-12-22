@@ -48,6 +48,11 @@ describe('ingest', () => {
     expect(JSON.stringify(row)).not.toMatch(/203\.0\.113|Mozilla|secret|991/);
   });
 
+  it('reads only the start of an over-long browser name', async () => {
+    await make().handle(view('/', { headers: { 'user-agent': `${UA.desktop} ${'x'.repeat(2000)} iPad` } }));
+    expect((await db.all('telemoe_events'))[0]!.device).toBe('desktop');
+  });
+
   it('drops the app’s own host as a referrer', async () => {
     await make().handle(view('/', { context: { referrer: 'app.test' } }));
     expect((await db.all('telemoe_events'))[0]!.referrer).toBeNull();

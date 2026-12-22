@@ -77,7 +77,8 @@ The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only t
 
 ## What is stored
 
-Page location without query, fragment or identifier-like parts; with each page view, the referrer host, campaign
+Page location without query, fragment or identifier-like parts (numbers, IDs, tokens, long random codes; a name in an
+address cannot be recognised); with each page view, the referrer host, campaign
 tags, device class, browser, system, language and (if your host supplies it) country; a random session code; time
 on page; and the events and properties you declare. There is no free-text property type.
 
@@ -85,6 +86,8 @@ on page; and the events and properties you declare. There is no free-text proper
   opt-out choice.
 - Counting visitors is off by default. When on, it stores a hash that changes daily, and uses it to treat page
   loads less than 30 minutes apart as one visit. That is pseudonymous data, not anonymous data.
+- Anyone can send made-up values, so each day keeps at most 1,000 different pages, referrers, campaigns and values
+  of one property. The rest are counted together as `(other)`.
 - Individual events are kept 90 days, daily totals 5 years. Both are settings. Daily totals hold counts, and time
   spent per event and per property value; nothing about one visit.
 - Counts for a kept property stay their full time even if the property or its event is later renamed or removed from

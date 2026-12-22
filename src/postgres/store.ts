@@ -1,4 +1,5 @@
 // Writes: events, the daily salt, and maintenance. Every call is one statement, so no transactions are needed.
+import { MAX_DISTINCT_PER_DAY } from '../protocol/limits.js';
 import { AGGREGATE } from './aggregate.js';
 
 /** Runs one parameterised statement and returns its rows. */
@@ -151,9 +152,23 @@ export async function runMaintenance(query: Query, o: Maintenance) {
   }
   if (from && from < o.openDay) {
     await query(
-      `${AGGREGATE}
+      // anyone can send made-up values, so what is kept for years has a ceiling per day
+      `${AGGREGATE},
+       ranked as (
+         select day, metric, dimension, value,
+           case when metric like 'prop%' then split_part(dimension, '=', 1) else '' end as property,
+           row_number() over (partition by day, metric,
+             case when metric like 'prop%' then split_part(dimension, '=', 1) else '' end
+             order by value desc, dimension) as place
+         from m where value > 0),
+       capped as (
+         select day, metric,
+           case when place <= ${MAX_DISTINCT_PER_DAY} then dimension
+                when property = '' then '(other)' else property || '=(other)' end as dimension,
+           sum(value)::bigint as value
+         from ranked group by 1, 2, 3)
        insert into telemoe_daily (app, day, metric, dimension, value)
-       select $1::text, day::date, metric, dimension, value from m where value > 0
+       select $1::text, day::date, metric, dimension, value from capped
        union all
        select $1::text, d::date, '_rolled', '', 1
        from generate_series($4::date, $5::date - 1, interval '1 day') as d

@@ -172,7 +172,7 @@ it('opens the statistics only for a plain yes', async () => {
 
 **Interfaces:** `cleanLocation` keeps its signature. A segment also becomes `:id` when it starts with `eyJ` and has 20 or more characters, or has an unbroken run of 16 or more letters and digits with at least two of each.
 
-- [ ] **Step 1: Failing test**
+- [x] **Step 1: Failing test**
 
 ```ts
 it('masks tokens and leaves ordinary long addresses', () => {
@@ -183,19 +183,22 @@ it('masks tokens and leaves ordinary long addresses', () => {
 });
 ```
 
-- [ ] **Step 2:** Run it. Expected: FAIL.
-- [ ] **Step 3:** Extend the segment test.
-- [ ] **Step 4:** Run it. Expected: PASS.
-- [ ] **Step 5:** In AGENTS.md, have the agent look for routes that hold names or codes and pass the SDK's `location` option for them: no rule can recognise a person's name. Commit: `feat: mask tokens in page addresses`.
+- [x] **Step 2:** Run it. Expected: FAIL.
+- [x] **Step 3:** Extend the segment test.
+- [x] **Step 4:** Run it. Expected: PASS.
+- [x] **Step 5:** In AGENTS.md, have the agent look for routes that hold names or codes and pass the SDK's `location` option for them: no rule can recognise a person's name. Commit: `feat: mask tokens in page addresses`.
 
 ### Task 7: Daily totals have a ceiling (A6, decision D1)
 
 **Files:** Modify `src/postgres/store.ts` (the roll-up insert). Test: `tests/storage.test.ts`. Fixture, README.
 
-- [ ] **Step 1: Failing test.** Insert 1,002 production views of different pages on a finished day, run `maintain()`: the day has 1,001 `location` rows, one of them `(other)`, and their values add to 1,002.
-- [ ] **Step 2:** Run it. Expected: FAIL with 1,002 rows.
-- [ ] **Step 3:** Rank `location`, `referrer` and `campaign` rows by value within day and metric; sum those past 1,000 into `(other)` before inserting.
-- [ ] **Step 4:** Run it. Expected: PASS. Commit: `feat: cap distinct pages, referrers and campaigns per day`.
+- [x] **Step 1: Failing test.** Insert 1,002 production views of different pages on a finished day, run `maintain()`: the day has 1,001 `location` rows, one of them `(other)`, and their values add to 1,002.
+- [x] **Step 2:** Run it. Expected: FAIL with 1,002 rows.
+- [x] **Step 3:** Rank `location`, `referrer` and `campaign` rows by value within day and metric; sum those past 1,000 into `(other)` before inserting.
+- [x] **Step 4:** Run it. Expected: PASS. Commit: `feat: cap distinct pages, referrers and campaigns per day`.
+
+Done with Task 7: the ceiling also covers the values of one property (the same hole), and an address or User-Agent
+longer than 1024 characters is refused or cut before any pattern runs over it (audit A14).
 
 ### Task 8: Pages changed in the browser are counted (A8)
 

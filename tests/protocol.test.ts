@@ -41,6 +41,18 @@ describe('cleanLocation', () => {
     expect(cleanLocation(`/${'z'.repeat(200)}`)).toBeNull();
     expect(cleanLocation('/%E0%A4%A')).toBeNull();
   });
+  it('masks tokens and leaves ordinary long addresses', () => {
+    expect(cleanLocation('/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9')).toBe('/reset/:id');
+    expect(cleanLocation('/invite/Xk9fQ2mP7vLr4TzW8aBc')).toBe('/invite/:id');
+    for (const path of ['/blog/my-guide-to-2026-releases', '/wiki/internationalization2', '/Release-Notes-For-Version-2'])
+      expect(cleanLocation(path)).toBe(path);
+  });
+  it('gives up on a very long address before working through it', () => {
+    expect(cleanLocation(`/${'ab'.repeat(600)}`)).toBeNull();
+    const started = performance.now();
+    expect(cleanLocation(`${'/'.repeat(16_000)}a`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(100);
+  });
 });
 
 describe('parseBeacon', () => {

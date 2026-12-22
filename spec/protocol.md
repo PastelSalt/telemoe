@@ -19,7 +19,7 @@ A client sends one JSON body by `POST`. A server answers `204` with `X-Telemoe: 
 | `context.referrer` | Host name only. |
 | `context.campaign` | `source`, `medium`, `name`: up to 60 of `A-Z a-z 0-9 _ . -`. Ignored without `source`. |
 | `events[].name` | `view`, `engagement`, or a name in the app's catalogue (`catalogue.schema.json`). |
-| `events[].location` | A path or screen name starting with `/`. Query and fragment are removed; identifier segments become `:id`. |
+| `events[].location` | A path or screen name starting with `/`. Query and fragment are removed; identifier segments (numbers, UUIDs, long hexadecimal, tokens, long random codes) become `:id`. Longer than 1024 characters as sent is dropped. |
 | `events[].ago_ms` | Age of the event when sent, at most 10 minutes. There is no client clock time. |
 | `events[].ms` | Duration, at most 1 hour. Required for `engagement`; allowed where the catalogue says `duration`. |
 | `events[].props` | Declared properties only. `view` and `engagement` have none. |

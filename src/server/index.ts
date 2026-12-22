@@ -3,7 +3,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { parseBeacon } from '../protocol/beacon.js';
 import { checkProps, droppedProps, keptProps, parseCatalogue, type Catalogue, type Props } from '../protocol/catalogue.js';
-import { MAX_BODY_BYTES } from '../protocol/limits.js';
+import { MAX_AGENT, MAX_BODY_BYTES } from '../protocol/limits.js';
 import { daySalt, insertEvents, lastRolledDay, runMaintenance, type EventRow, type Query } from '../postgres/store.js';
 import { readSummary, type Summary } from '../postgres/summary.js';
 import { BOT, browserOf, deviceOf, osOf } from './classify.js';
@@ -73,7 +73,7 @@ export function createTeleMoe(config: Config) {
   async function ingest(request: Request): Promise<string> {
     if (!enabled) return 'dropped:disabled';
     const { headers } = request;
-    const ua = headers.get('user-agent') ?? '';
+    const ua = (headers.get('user-agent') ?? '').slice(0, MAX_AGENT);
     if (!ua || BOT.test(ua)) return 'dropped:bot';
     if (exclude?.(headers)) return 'dropped:excluded';
     const host = headers.get('host') ?? new URL(request.url).host;

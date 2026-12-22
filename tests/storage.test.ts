@@ -124,6 +124,31 @@ describe('maintenance', () => {
     expect((await db.all('telemoe_daily')).some((r) => r.metric === '_rolled')).toBe(true);
   });
 
+  it('keeps at most 1,000 different pages, and values of a property, for a day', async () => {
+    await db.db.exec(`
+      insert into telemoe_events (app, environment, occurred_at, name, session, location)
+      select 'demo', 'production', '2026-12-19T03:00:00Z', 'view', 'visit-' || i, '/page-' || i
+      from generate_series(1, 1002) as i;
+      insert into telemoe_events (app, environment, occurred_at, name, session, props)
+      select 'demo', 'production', '2026-12-19T03:00:00Z', 'video_play', 'visit-' || i,
+        jsonb_build_object('video', i::text, 'muted', true)
+      from generate_series(1, 1002) as i;`);
+    at('2026-12-22T03:00:00Z');
+    await make().maintain();
+    const daily = await db.all('telemoe_daily');
+    for (const [metric, start, other] of [
+      ['location', '/', '(other)'],
+      ['prop', 'video_play.video=', 'video_play.video=(other)'],
+    ] as const) {
+      const rows = daily.filter((r) => r.metric === metric && r.dimension.startsWith(metric === 'location' ? '' : start));
+      expect(rows).toHaveLength(1001);
+      expect(Number(rows.find((r) => r.dimension === other)!.value)).toBe(2);
+      expect(rows.reduce((sum, r) => sum + Number(r.value), 0)).toBe(1002);
+    }
+    expect(daily.find((r) => r.dimension === 'video_play.muted=true')!.value).toEqual(expect.anything());
+    expect(Number(daily.find((r) => r.metric === 'views')!.value)).toBe(1002);
+  });
+
   it('deletes daily totals only after the years they are kept', async () => {
     const telemoe = make({ dailyYears: 1 });
     await visitOn(telemoe, '2026-12-20');

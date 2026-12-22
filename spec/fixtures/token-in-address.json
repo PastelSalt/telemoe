@@ -1,0 +1,26 @@
+{
+  "description": "A token or a random code in an address is stored as :id; a long ordinary slug is stored as written.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "Asia/Tokyo" },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": {
+      "origin": "https://app.test",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+    },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "context": {},
+      "events": [
+        { "name": "view", "location": "/invite/Xk9fQ2mP7vLr4TzW8aBc", "ago_ms": 0 },
+        { "name": "view", "location": "/blog/my-guide-to-2026-releases", "ago_ms": 0 }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:2",
+    "rows": [{ "location": "/invite/:id" }, { "location": "/blog/my-guide-to-2026-releases" }]
+  }
+}

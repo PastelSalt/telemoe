@@ -151,7 +151,9 @@ site's numbers can only be seen once a site runs this version.
 
 A second pass over the whole repository, after the changes above, looking for what could be better. Each finding was
 reproduced against the built package with made-up data unless it says "read". The table and the findings describe the
-code as audited. **Fixed since, on 2026-12-22: A1, A2, A3 and A7** (Tasks 1 to 4 of the plan). The rest are open.
+code as audited. **Fixed since, on 2026-12-22: A1, A2, A3 and A7** (Tasks 1 to 4 of the plan), and in a later security check **A5**
+(tokens and random codes; a person's name in an address is still stored), **A6** (a ceiling per day) and **A14**.
+The rest are open.
 
 **Kind of component:** an HTTP handler embedded in other apps, with a browser script, a statistics screen and a setup
 and import command line.
@@ -185,6 +187,7 @@ and import command line.
 | A11 | Only same-origin web apps with PostgreSQL can use it: not a front end on another origin, and not a phone app | Read | `server/index.ts:80` |
 | A12 | Statistics screen: no comparison with the previous period; 10 of up to 50 rows with no way to see the rest; changing range blanks the screen; no retry button after a failed load; "Today" is a single bar; the heat map does not name its time zone | Read; layout checked at desktop and 375 px | `dashboard/index.ts:154`, `:209` |
 | A13 | Installing from GitHub builds on the installer's machine, which needs the development tools | A fresh install took 25 s here with a warm cache; the app receives 353 KB | `package.json` |
+| A14 | **One request could use a quarter to half a second of server time**, before the rate limit applied: two patterns slow down sharply on long text | 262 ms for a 16 KB address of slashes; 406 ms for a 64 KB User-Agent | `protocol/location.ts`, `server/classify.ts` |
 
 Not looked at: a live database, the real drivers, the prepared apps in a browser, the screen's styles and wording.
 
