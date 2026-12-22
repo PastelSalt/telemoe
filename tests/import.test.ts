@@ -239,7 +239,11 @@ describe('the later tracker', () => {
     ];
     for (const [metric, dimension, value] of [...old, ['_rolled', '', 1] as const])
       await db.query('insert into later_daily values ($1, $2, $3, $4)', ['2026-03-01', metric, dimension, value]);
-    await importLater();
+    const report = await importLater();
+    expect(report.days).toEqual([
+      { day: '2026-03-01', old: { views: 3, visits: 2, visitors: 2 }, new: { views: 3, visits: 2, visitors: 2 } },
+    ]);
+    expect(report.warnings.join(' ')).toContain('counted visitors');
     expect((await numbers('2026-03-01')).sort()).toEqual(
       [
         'views:=3', 'visits:=2', 'visitors:=2', 'bounces:=1', 'engaged_ms:=9000', 'visits_timed:=2',

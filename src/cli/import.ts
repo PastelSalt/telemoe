@@ -251,7 +251,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
     translate(daily, o, day, metric, dimension, value);
     if (metric === 'page_views') totalsOf(day).views += value;
     if (metric === 'visits') totalsOf(day).visits += value;
-    if (metric === 'uniques') totalsOf(day).visitors += value;
+    if (metric === 'uniques' || metric === 'visitors') totalsOf(day).visitors += value;
   }
   // one view per visit is the only case where the old totals say how many visits bounced
   for (const day of rolled)
