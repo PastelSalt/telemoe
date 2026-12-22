@@ -267,8 +267,8 @@ Also: with `auto`, calling `view()` right after `pushState` for the same page ad
 
 **Files:** Modify `src/dashboard/index.ts`, `labels.ts`, `styles.ts`. Test: `tests/dashboard.test.ts`.
 
-- [ ] **Step 1: Failing tests.** After a failed load there is a "Try again" button that loads again. While a second range loads, the previous tiles stay and the root has `aria-busy="true"`. A list with 30 rows shows 10 and a "Show all" button that shows 30.
-- [ ] **Step 2:** Implement, run, commit: `feat: retry, keep numbers while loading, show whole lists`.
+- [x] **Step 1: Failing tests.** After a failed load there is a "Try again" button that loads again. While a second range loads, the previous tiles stay and the root has `aria-busy="true"`. A list with 30 rows shows 10 and a "Show all" button that shows 30.
+- [x] **Step 2:** Implement, run, commit: `feat: retry, keep numbers while loading, show whole lists`.
 
 ### Task 13: Compared with before, and in which time zone
 

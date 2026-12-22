@@ -46,6 +46,8 @@ function define() {
     #problem: 'denied' | 'failed' | null = null;
     #loading = true;
     #request = 0;
+    /** the lists asked to show every row */
+    #whole = new Set<string>();
     #labels: Record<string, string> = {};
 
     /** Replaces any wording. Event and property names use "event.<name>" and "prop.<name>". */
@@ -75,8 +77,10 @@ function define() {
 
     attributeChangedCallback(name: string, before: string | null) {
       if (!this.shadowRoot || before === null) return;
-      if (name === 'endpoint') void this.#load();
-      else this.#render();
+      if (name === 'endpoint') {
+        this.#summary = null; // another app's numbers
+        void this.#load();
+      } else this.#render();
     }
 
     async #load() {
@@ -152,6 +156,8 @@ function define() {
       const s = this.#summary;
       const years = s?.retention.dailyYears ?? 5;
       const ranges = RANGES.filter(([, days]) => days <= years * 366).map(([key, days]) => [days, key] as const);
+      // numbers already on screen stay there until their replacements arrive
+      holder.setAttribute('aria-busy', String(this.#loading));
       holder.replaceChildren(h('div', {},
         h('header', {},
           h('h2', {}, this.#word('title')),
@@ -162,11 +168,15 @@ function define() {
             void this.#load();
           }),
         ),
-        ...(this.#loading
-          ? [h('p', { 'data-loading': '', role: 'status' }, this.#word('loading'))]
-          : s
-            ? this.#body(s)
-            : [h('p', { class: 'warning', role: 'alert' }, this.#word(this.#problem ?? 'failed'))]),
+        ...(s
+          ? this.#body(s)
+          : this.#loading
+            ? [h('p', { 'data-loading': '', role: 'status' }, this.#word('loading'))]
+            : [
+                h('p', { class: 'warning', role: 'alert' }, this.#word(this.#problem ?? 'failed')),
+                this.#problem === 'denied' ? null
+                  : h('button', { type: 'button', part: 'button', onclick: () => void this.#load() }, this.#word('retry')),
+              ]),
       ));
     }
 
@@ -178,7 +188,7 @@ function define() {
       const tile = (key: string, value: string) =>
         h('div', { class: 'tile', part: 'tile' }, h('span', {}, this.#word(key)), h('strong', {}, value));
       const out = leftOut();
-      const lists = LISTS.filter((d) => s.top[d].length).map((d) => this.#card(this.#word(d), this.#list(d, s.top[d])));
+      const lists = LISTS.filter((d) => s.top[d].length).map((d) => this.#card(this.#word(d), this.#list(d, d, s.top[d])));
       return [
         age === null ? warning('noBackup') : age > 14 * 86_400_000 ? warning('oldBackup') : null,
         s.maintenanceOverdue ? warning('overdue') : null,
@@ -218,15 +228,24 @@ function define() {
       return h('section', { class: 'card', part: 'card' }, h('h3', {}, title), content);
     }
 
-    #list(dimension: string, rows: Count[]) {
+    #list(key: string, dimension: string, rows: Count[]) {
       const most = rows[0]?.count || 1;
-      return h('ol', {},
-        rows.slice(0, 10).map(({ value, count, ms }) => {
-          const bar = h('i');
-          bar.style.width = `${(count / most) * 100}%`;
-          const figure = ms ? `${this.#number(count)} · ${this.#duration(ms)}` : this.#number(count);
-          return h('li', {}, bar, h('span', {}, this.#name(dimension, value)), h('span', {}, figure));
-        }),
+      const shown = this.#whole.has(key) ? rows : rows.slice(0, 10);
+      return h('div', {},
+        h('ol', {},
+          shown.map(({ value, count, ms }) => {
+            const bar = h('i');
+            bar.style.width = `${(count / most) * 100}%`;
+            const figure = ms ? `${this.#number(count)} · ${this.#duration(ms)}` : this.#number(count);
+            return h('li', {}, bar, h('span', {}, this.#name(dimension, value)), h('span', {}, figure));
+          }),
+        ),
+        shown.length < rows.length
+          ? h('button', { type: 'button', part: 'button', onclick: () => {
+              this.#whole.add(key);
+              this.#render();
+            } }, this.#word('showAll'))
+          : null,
       );
     }
 
@@ -308,7 +327,7 @@ function define() {
         ...Object.entries(e.props).map(([prop, rows]) =>
           h('div', {},
             h('p', { class: 'muted' }, this.#labels[`prop.${prop}`] ?? prop),
-            this.#list(prop, rows),
+            this.#list(`${e.name}.${prop}`, prop, rows),
           ),
         ),
       );

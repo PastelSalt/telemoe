@@ -130,6 +130,42 @@ describe('<telemoe-dashboard>', () => {
     expect(root.textContent).not.toContain('this browser');
   });
 
+  const press = (root: ShadowRoot, label: string) =>
+    [...root.querySelectorAll('button')].find((b) => b.textContent === label)!.click();
+
+  it('offers to try again after a failed load', async () => {
+    let fail = true;
+    const { root, fetch, text } = await show(() =>
+      fail ? new Response(null, { status: 500 }) : Response.json(summary()),
+    );
+    fail = false;
+    press(root, 'Try again');
+    await vi.waitFor(() => expect(text()).toContain('Visits'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the numbers on screen while another range loads', async () => {
+    const { root, fetch, text } = await show(() => Response.json(summary()));
+    let answer: (response: Response) => void = () => {};
+    fetch.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    press(root, '7 days');
+    const holder = root.querySelector('[part=root]')!;
+    expect(holder.getAttribute('aria-busy')).toBe('true');
+    expect(root.querySelector('.tiles')).not.toBeNull();
+    answer(Response.json(summary({ totals: { ...summary().totals, visits: 99 } })));
+    await vi.waitFor(() => expect(holder.getAttribute('aria-busy')).toBe('false'));
+    expect(text()).toContain('99');
+  });
+
+  it('shows ten rows of a long list until asked for all', async () => {
+    const referrer = Array.from({ length: 30 }, (_, i) => ({ value: `site${i}.example`, count: 30 - i }));
+    const { root, text } = await show(() => Response.json(summary({ top: { ...summary().top, referrer } })));
+    expect(text()).toContain('site9.example');
+    expect(text()).not.toContain('site10.example');
+    press(root, 'Show all');
+    expect(text()).toContain('site29.example');
+  });
+
   it('speaks Japanese, and lets the app rename things', async () => {
     const { element, text } = await show(() => Response.json(summary()), { lang: 'ja' });
     expect(text()).toContain('訪問');
