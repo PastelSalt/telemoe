@@ -297,6 +297,14 @@ describe('GET', () => {
     expect(() => module.init().view()).not.toThrow();
   });
 
+  it('opens the statistics only for a plain yes', async () => {
+    // an app that returns a refusal object, or the session itself, has not said yes
+    for (const answer of [{ status: 401 }, 'no', 1]) {
+      const telemoe = make({ authorize: () => answer as never });
+      expect((await telemoe.handle(new Request('https://app.test/api/t?stats'))).status).toBe(403);
+    }
+  });
+
   it('shows statistics only to whoever the app authorises', async () => {
     const url = 'https://app.test/api/t?stats';
     expect((await make().handle(new Request(url))).status).toBe(403);

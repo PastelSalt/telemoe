@@ -73,7 +73,7 @@ It takes the page's font and text colour, so it follows light and dark. `--telem
 `--telemoe-border`, `--telemoe-muted` and `::part(tile | card | chart | button | warning)` change the rest. English
 and Japanese (`lang="ja"`); set `element.labels` to rename things.
 
-The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only whoever `authorize` allows.
+The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only those for whom `authorize` returns `true`.
 
 ## What is stored
 

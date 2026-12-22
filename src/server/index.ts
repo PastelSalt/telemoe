@@ -191,7 +191,8 @@ export function createTeleMoe(config: Config) {
 
   async function stats(request: Request, params: URLSearchParams) {
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-    if (!(await authorize?.(request))) return new Response(null, { status: 403, headers });
+    // only `true` opens them: a refusal returned as an object must not count as a yes
+    if ((await authorize?.(request)) !== true) return new Response(null, { status: 403, headers });
     await maintainWhenDue();
     const today = localDay(now());
     const to = params.get('to') ?? today;
