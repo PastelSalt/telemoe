@@ -252,6 +252,18 @@ describe('less work', () => {
   });
 });
 
+describe('history stays safe', () => {
+  it('only the production copy does the housekeeping', async () => {
+    await db.query(`insert into telemoe_daily (app, day, metric, value) values ('demo', '2019-01-01', 'views', 5)`, []);
+    const old = async () => (await db.all('telemoe_daily')).filter((r) => r.metric === 'views').length;
+    await make({ environment: 'development' }).handle(view());
+    await make({ environment: 'preview', authorize: () => true }).handle(new Request('https://app.test/api/t?stats'));
+    expect(await old()).toBe(1);
+    await make().handle(view());
+    expect(await old()).toBe(0);
+  });
+});
+
 describe('GET', () => {
   it('serves the SDK, or a script that does nothing when disabled', async () => {
     const script = await (await make().handle(new Request('https://app.test/api/t'))).text();

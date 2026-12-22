@@ -87,6 +87,8 @@ on page; and the events and properties you declare. There is no free-text proper
   loads less than 30 minutes apart as one visit. That is pseudonymous data, not anonymous data.
 - Individual events are kept 90 days, daily totals 5 years. Both are settings. Daily totals hold counts, and time
   spent per event and per property value; nothing about one visit.
+- The production copy of the app does the daily roll-up and deleting, when it is first used that day. A preview or
+  local copy never does, so an app that runs only there keeps its rows.
 - Imported history follows the same retention. Its old visit and visitor codes are replaced with new ones.
 - DNT and Global Privacy Control switch off the visitor hash, or all recording with `privacySignals: 'drop'`.
 

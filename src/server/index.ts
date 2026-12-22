@@ -149,8 +149,12 @@ export function createTeleMoe(config: Config) {
     });
   }
 
-  /** The first request of a day does the housekeeping; a failure is retried an hour later. */
+  /**
+   * The first request of a day does the housekeeping; a failure is retried an hour later. Only the production copy
+   * does it by itself: a preview or a local copy may hold another event list or retention than the live app.
+   */
   async function maintainWhenDue() {
+    if (environment !== 'production') return;
     const at = now().getTime();
     const openDay = localDay(new Date(at - GRACE_MS));
     if (maintained.openDay === openDay || at - maintained.triedAt < 3_600_000) return;
