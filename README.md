@@ -3,8 +3,8 @@
 Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL database, no third-party
 service. A Moeko Works project.
 
-**Status:** early. Collecting, summarising, the statistics screen and the setup commands work. The importer and
-backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
+**Status:** early. Collecting, summarising, the statistics screen, the setup commands and importing from the older
+Moeko Works tracker work. Backups are not built ([design](docs/DESIGN.md)). Not published to npm.
 
 ## Set up with a coding agent
 
@@ -14,6 +14,7 @@ Tell the agent to add TeleMoe and to follow [AGENTS.md](AGENTS.md). In the app's
 npx telemoe init        # writes the configuration, endpoint and statistics page for Astro, Next, Express or Vercel
 npx telemoe migrate     # names the database; creates the tables when run again with --yes
 npx telemoe check --url http://localhost:3000/api/t
+npx telemoe import      # optional: old statistics, compared day by day first; copied when run with --yes
 ```
 
 ## Use by hand
@@ -84,6 +85,7 @@ and the events and properties you declare. There is no free-text property type.
 - Counting visitors is off by default. When on, it stores a hash that changes daily. That is pseudonymous data,
   not anonymous data.
 - Individual events are kept 90 days, daily totals 5 years. Both are settings.
+- Imported history follows the same retention. Its old visit and visitor codes are replaced with new ones.
 - DNT and Global Privacy Control switch off the visitor hash, or all recording with `privacySignals: 'drop'`.
 
 Say this, with your own settings, in your app's privacy page. TeleMoe does not make an app compliant with any law

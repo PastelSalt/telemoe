@@ -1,0 +1,190 @@
+// Moving a site's old statistics into TeleMoe: same numbers, no old codes, nothing written without being asked.
+import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { importHistory, type ImportMap } from '../src/cli/import.js';
+import type { Catalogue } from '../src/protocol/catalogue.js';
+import { createTeleMoe } from '../src/server/index.js';
+import { beacon, database } from './db.js';
+
+let db: Awaited<ReturnType<typeof database>>;
+beforeAll(async () => {
+  db = await database();
+  await db.db.exec(`
+    create table analytics_events (
+      id bigint generated always as identity primary key, occurred_at timestamptz not null, event_type text not null,
+      visit_id text not null, visitor_hash text not null, section text, duration_ms int, content_type text,
+      content_id bigint, target text, device_type text not null default 'unknown', browser text, language text,
+      country text, referrer_host text, environment text not null default 'production');
+    create table analytics_daily (
+      day date not null, metric text not null, dimension text not null default '', value bigint not null,
+      primary key (day, metric, dimension));`);
+});
+
+const catalogue: Catalogue = {
+  app: 'site',
+  events: {
+    section_time: { duration: true, props: { section: { type: 'enum', values: ['home', 'news'] } } },
+    video_play: { props: { video: { type: 'id', pattern: '^[0-9]{1,10}$' } } },
+    language_switch: { props: { to: { type: 'enum', values: ['en', 'ja'] } } },
+    loader_timing: { duration: true },
+  },
+};
+const map: ImportMap = {
+  timeZone: 'Asia/Tokyo',
+  location: '/',
+  events: {
+    section_dwell: {
+      name: 'section_time', prop: 'section', from: ['section'], count: 'reach', ms: 'dwell_ms', engagement: true,
+    },
+    video_play: { prop: 'video', from: ['content_id'], count: 'video_play' },
+    language_switch: { prop: 'to', from: ['language'], count: 'lang_switch' },
+    loader_timing: { count: 'loader_n', ms: 'loader_ms' },
+  },
+};
+
+const now = () => new Date('2026-03-10T03:00:00Z'); // 12:00 on 10 March in Tokyo
+const run = (extra: Partial<Parameters<typeof importHistory>[0]> = {}) =>
+  importHistory({ query: db.query, catalogue, map, now, ...extra });
+
+async function oldDay(day: string, metrics: [string, string, number][]) {
+  for (const [metric, dimension, value] of [...metrics, ['_rolled', '', 1] as const])
+    await db.query('insert into analytics_daily values ($1, $2, $3, $4)', [day, metric, dimension, value]);
+}
+async function oldEvent(at: string, type: string, visit: string, extra: Record<string, unknown> = {}) {
+  const row = {
+    occurred_at: at, event_type: type, visit_id: visit, visitor_hash: `hash-of-${visit}`, device_type: 'mobile',
+    browser: 'LINE', language: 'ja', country: 'JP', ...extra,
+  };
+  const keys = Object.keys(row);
+  await db.query(
+    `insert into analytics_events (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+    Object.values(row),
+  );
+}
+
+// 1 March is only in the old daily totals (its raw rows are long gone), 5 March is not rolled up yet,
+// and 10 March is today.
+async function seed() {
+  await oldDay('2026-03-01', [
+    ['page_views', '', 3], ['visits', '', 3], ['uniques', '', 2], ['visit_ms', '', 9000], ['visits_timed', '', 2],
+    ['device', 'mobile', 2], ['device', 'unknown', 1], ['browser', 'LINE', 3], ['country', 'JP', 2], ['country', '??', 1],
+    ['language', 'ja', 3], ['source', '', 2], ['source', 'x.com', 1], ['hour', '9', 3],
+    ['dwell_ms', 'home', 6000], ['dwell_ms', 'news', 3000], ['reach', 'home', 2], ['reach', 'news', 1],
+    ['video_play', '12', 4], ['lang_switch', 'en', 1], ['loader_n', '', 2], ['loader_ms', '', 1500],
+    ['gallery_open', '7', 5],
+  ]);
+  await oldEvent('2026-03-05T01:00:00Z', 'page_view', 'visit-a', { referrer_host: 'x.com' });
+  await oldEvent('2026-03-05T01:00:01Z', 'section_dwell', 'visit-a', { section: 'home', duration_ms: 1000 });
+  await oldEvent('2026-03-05T01:00:02Z', 'section_dwell', 'visit-a', { section: 'home', duration_ms: 2000 });
+  await oldEvent('2026-03-05T01:00:03Z', 'video_play', 'visit-a', { content_id: 12 });
+  await oldEvent('2026-03-05T02:00:00Z', 'page_view', 'visit-b');
+  await oldEvent('2026-03-05T02:00:01Z', 'gallery_open', 'visit-b', { content_id: 7 });
+  await oldEvent('2026-03-05T02:00:02Z', 'page_view', 'preview-visit', { environment: 'preview' });
+  await oldEvent('2026-03-10T01:00:00Z', 'page_view', 'today-visit');
+}
+
+beforeEach(async () => {
+  await db.reset();
+  await db.db.exec('truncate analytics_events, analytics_daily');
+  await seed();
+});
+
+const telemoe = (extra: object = {}) =>
+  createTeleMoe({ catalogue, query: db.query, timeZone: 'Asia/Tokyo', now, visitors: true, clientIp: () => '1.2.3.4', ...extra });
+
+describe('a dry run', () => {
+  test('writes nothing and puts old and new totals side by side for each day', async () => {
+    const report = await run();
+    expect(await db.all('telemoe_events')).toEqual([]);
+    expect(await db.all('telemoe_daily')).toEqual([]);
+    expect(report.applied).toBe(false);
+    expect(report.before).toBe('2026-03-10');
+    expect(report.days).toEqual([
+      { day: '2026-03-01', old: { views: 3, visits: 3, visitors: 2 }, new: { views: 3, visits: 3, visitors: 2 } },
+      { day: '2026-03-05', old: { views: 2, visits: 2, visitors: 2 }, new: { views: 2, visits: 2, visitors: 2 } },
+    ]);
+  });
+
+  test('says what would be left behind and what would not last', async () => {
+    const report = await run();
+    expect(report.left).toEqual({ gallery_open: 1 });
+    expect(report.warnings.join('\n')).toContain('video_play.video');
+  });
+});
+
+describe('applying', () => {
+  test('every number of a rolled-up day reads back through TeleMoe', async () => {
+    await run({ apply: true });
+    const s = await telemoe().summary({ from: '2026-03-01', to: '2026-03-01' });
+    expect(s.totals).toEqual({ views: 3, visits: 3, visitors: 2, bounces: 3, avgVisitMs: 4500 });
+    expect(s.top.device).toEqual([{ value: 'mobile', count: 2 }]);
+    expect(s.top.browser).toEqual([{ value: 'LINE app', count: 3 }]);
+    expect(s.top.country).toEqual([{ value: 'JP', count: 2 }]);
+    expect(s.top.referrer).toEqual([{ value: 'x.com', count: 1 }]);
+    expect(s.top.hour).toEqual([{ value: '0:9', count: 3 }]); // 1 March 2026 is a Sunday
+    const events = Object.fromEntries(s.events.map((e) => [e.name, e]));
+    expect(events.section_time).toMatchObject({ count: 3, ms: 9000 });
+    expect(events.section_time!.props.section).toEqual([{ value: 'home', count: 2 }, { value: 'news', count: 1 }]);
+    expect(events.video_play).toMatchObject({ count: 4, props: { video: [{ value: '12', count: 4 }] } });
+    expect(events.language_switch!.props.to).toEqual([{ value: 'en', count: 1 }]);
+    expect(events.loader_timing).toMatchObject({ count: 2, ms: 1500 });
+  });
+
+  test('numbers TeleMoe has no place for are kept under legacy:', async () => {
+    await run({ apply: true });
+    const rows = await db.all('telemoe_daily');
+    const legacy = rows
+      .filter((r) => r.metric.startsWith('legacy:') && r.metric !== 'legacy:imported')
+      .map((r) => `${new Date(r.day).getDate()} ${r.metric} ${r.dimension} ${r.value}`)
+      .sort();
+    expect(legacy).toEqual([
+      '1 legacy:dwell_ms home 6000',
+      '1 legacy:dwell_ms news 3000',
+      '1 legacy:gallery_open 7 5',
+      '5 legacy:dwell_ms home 3000',
+    ]);
+  });
+
+  test('a day the old system had not rolled up yet is rolled up from its raw rows', async () => {
+    await run({ apply: true });
+    const s = await telemoe().summary({ from: '2026-03-05', to: '2026-03-05' });
+    expect(s.totals).toEqual({ views: 2, visits: 2, visitors: 2, bounces: 2, avgVisitMs: 3000 });
+    expect(s.maintainedThrough).toBe('2026-03-05');
+    expect(s.events.find((e) => e.name === 'section_time')).toMatchObject({ count: 1, ms: 3000 });
+    expect(s.events.find((e) => e.name === 'video_play')!.count).toBe(1);
+  });
+
+  test('old visit and visitor codes are not copied', async () => {
+    await run({ apply: true });
+    const rows = await db.all('telemoe_events');
+    expect(rows.length).toBeGreaterThan(0);
+    expect(JSON.stringify(rows)).not.toMatch(/visit-a|visit-b|hash-of/);
+    expect(rows.every((r) => r.environment === 'production' && r.session.startsWith('old:'))).toBe(true);
+  });
+
+  test('running it again replaces the copy instead of adding to it', async () => {
+    await run({ apply: true });
+    const first = [(await db.all('telemoe_events')).length, (await db.all('telemoe_daily')).length];
+    await run({ apply: true });
+    expect([(await db.all('telemoe_events')).length, (await db.all('telemoe_daily')).length]).toEqual(first);
+  });
+
+  test('days TeleMoe has counted itself are left alone', async () => {
+    const own = telemoe({ now: () => new Date('2026-03-05T05:00:00Z') });
+    const response = await own.handle(beacon([{ name: 'view', location: '/', ago_ms: 0 }], { session: 'own-session' }));
+    expect(response.headers.get('x-telemoe')).toBe('ok:1');
+    const report = await run({ apply: true });
+    expect(report.before).toBe('2026-03-05');
+    expect(report.days.map((d) => d.day)).toEqual(['2026-03-01']);
+    const s = await telemoe().summary({ from: '2026-03-01', to: '2026-03-10' });
+    expect(s.totals.views).toBe(4); // three old ones and TeleMoe's own
+  });
+
+  test('the cut-off can be given', async () => {
+    const report = await run({ before: '2026-03-02' });
+    expect(report.days.map((d) => d.day)).toEqual(['2026-03-01']);
+  });
+});
+
+test('a table name that is not a plain name is refused', async () => {
+  await expect(run({ map: { ...map, tables: { events: 'analytics_events; drop table x' } } })).rejects.toThrow(/table/);
+});

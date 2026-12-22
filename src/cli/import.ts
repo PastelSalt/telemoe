@@ -1,0 +1,315 @@
+// `telemoe import`: copies what a site collected with its old Moeko Works tracker (an events table and a daily
+// totals table) into TeleMoe's tables. It only reads the old tables, and without `apply` it writes nothing.
+import { createHmac, randomBytes } from 'node:crypto';
+import { AGGREGATE } from '../postgres/aggregate.js';
+import { insertEvents, type EventRow, type Query } from '../postgres/store.js';
+import { checkProps, keptProps, type Catalogue, type EventDef } from '../protocol/catalogue.js';
+
+/** How one old event type, and its daily totals, become a TeleMoe event. */
+export type OldEvent = {
+  /** TeleMoe event name, when it differs from the old type */
+  name?: string;
+  /** the property the old value goes into */
+  prop?: string;
+  /** old event columns holding that value; the first one that is set wins */
+  from?: string[];
+  /** old daily metric that counts this event, one row per value */
+  count?: string;
+  /** old daily metric with its total milliseconds */
+  ms?: string;
+  /** its time is time spent on the page */
+  engagement?: boolean;
+};
+export type ImportMap = {
+  /** the time zone the old daily totals were cut in */
+  timeZone: string;
+  /** location given to the old page views */
+  location?: string;
+  tables?: { events?: string; daily?: string };
+  events: Record<string, OldEvent>;
+};
+export type Totals = { views: number; visits: number; visitors: number };
+export type ImportReport = {
+  applied: boolean;
+  /** first day left to TeleMoe */
+  before: string;
+  days: { day: string; old: Totals; new: Totals }[];
+  /** raw events copied, or that would be */
+  events: number;
+  /** old event types that are not copied, with how many */
+  left: Record<string, number>;
+  warnings: string[];
+};
+export type ImportOptions = {
+  query: Query;
+  catalogue: Catalogue;
+  map: ImportMap;
+  before?: string;
+  apply?: boolean;
+  rawDays?: number;
+  now?: () => Date;
+};
+
+const TABLE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i;
+const RENAMED: Record<string, string> = {
+  page_views: 'views', visits: 'visits', uniques: 'visitors', visit_ms: 'engaged_ms', visits_timed: 'visits_timed',
+  device: 'device', browser: 'browser', language: 'language', country: 'country', source: 'referrer',
+};
+const UNKNOWN = ['', '?', '??', 'unknown'];
+const BROWSERS: Record<string, string> = { LINE: 'LINE app', Instagram: 'Instagram app', Facebook: 'Facebook app' };
+const DIMENSIONED = ['device', 'browser', 'language', 'country', 'referrer'];
+
+const text = (v: unknown, pattern: RegExp) => (typeof v === 'string' && pattern.test(v) ? v : null);
+
+/** The value as the declared property, or null when the catalogue has no place for it. */
+function prop(def: EventDef, key: string | undefined, value: unknown) {
+  const type = key ? def.props?.[key]?.type : undefined;
+  if (!type || value === null || value === undefined) return null;
+  const typed = type === 'int' ? Number(value) : type === 'bool' ? String(value) === 'true' : String(value);
+  return checkProps(def, { [key!]: typed });
+}
+
+class Daily {
+  private rows = new Map<string, { day: string; metric: string; dimension: string; value: number }>();
+  add(day: string, metric: string, dimension: string, value: number) {
+    const key = JSON.stringify([day, metric, dimension]);
+    const row = this.rows.get(key);
+    if (row) row.value += value;
+    else this.rows.set(key, { day, metric, dimension, value });
+  }
+  get(day: string, metric: string) {
+    return this.rows.get(JSON.stringify([day, metric, '']))?.value ?? 0;
+  }
+  all() {
+    return [...this.rows.values()];
+  }
+}
+
+function translate(daily: Daily, o: ImportOptions, day: string, metric: string, dimension: string, value: number) {
+  const specs = Object.entries(o.map.events).map(([type, spec]) => ({ ...spec, name: spec.name ?? type }));
+  const counted = specs.find((s) => s.count === metric);
+  const timed = specs.find((s) => s.ms === metric);
+  const spec = counted ?? timed;
+  const def = spec && o.catalogue.events[spec.name];
+  if (spec && def) {
+    if (counted) {
+      daily.add(day, 'event', spec.name, value);
+      const props = prop(def, spec.prop, dimension || null);
+      if (props) daily.add(day, 'prop', `${spec.name}.${spec.prop}=${props[spec.prop!]}`, value);
+    } else {
+      daily.add(day, 'event_ms', spec.name, value);
+      // TeleMoe totals time per event, not per property: the split is kept aside
+      if (dimension) daily.add(day, `legacy:${metric}`, dimension, value);
+    }
+    return;
+  }
+  if (metric === 'hour') {
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    daily.add(day, 'hour', `${weekday}:${Number(dimension)}`, value);
+    return;
+  }
+  const renamed = spec ? undefined : RENAMED[metric];
+  if (!renamed) return daily.add(day, `legacy:${metric}`, dimension, value);
+  if (!DIMENSIONED.includes(renamed)) return daily.add(day, renamed, '', value);
+  if (UNKNOWN.includes(dimension)) return;
+  daily.add(day, renamed, renamed === 'browser' ? (BROWSERS[dimension] ?? dimension) : dimension, value);
+}
+
+/** The first day TeleMoe counted by itself, not counting an earlier import. */
+async function ownFirstDay(query: Query, app: string, timeZone: string): Promise<string | null> {
+  const [row] = await query(
+    `select to_char(least(
+       (select min(occurred_at at time zone $2::text)::date from telemoe_events
+        where app = $1::text and environment = 'production' and (session is null or session not like 'old:%')),
+       (select min(day) from telemoe_daily d where d.app = $1::text and d.metric <> '_rolled' and not exists
+         (select 1 from telemoe_daily i where i.app = d.app and i.day = d.day and i.metric = 'legacy:imported'))
+     ), 'YYYY-MM-DD') as day`,
+    [app, timeZone],
+  );
+  return (row?.day as string | null) ?? null;
+}
+
+export async function importHistory(o: ImportOptions): Promise<ImportReport> {
+  const { query, catalogue, map } = o;
+  const app = catalogue.app;
+  const tz = map.timeZone;
+  const eventsTable = map.tables?.events ?? 'analytics_events';
+  const dailyTable = map.tables?.daily ?? 'analytics_daily';
+  for (const table of [eventsTable, dailyTable])
+    if (!TABLE.test(table)) throw new Error(`TeleMoe: "${table}" is not a table name`);
+  // en-CA writes a date as YYYY-MM-DD; a wrong time zone throws here
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format((o.now ?? (() => new Date()))());
+
+  const [tables] = await query(
+    `select to_regclass('telemoe_events') is not null and to_regclass('telemoe_daily') is not null as ready`,
+    [],
+  );
+  const ready = tables?.ready === true;
+  if (o.apply && !ready) throw new Error('TeleMoe: create the tables first ("telemoe migrate")');
+  const own = ready ? await ownFirstDay(query, app, tz) : null;
+  const latest = own && own < today ? own : today;
+  if (o.before && o.before > latest)
+    throw new Error(`TeleMoe: days from ${latest} on are not finished or already counted by TeleMoe`);
+  const before = o.before ?? latest;
+
+  const oldDaily = await query(
+    `select to_char(day, 'YYYY-MM-DD') as day, metric, dimension, value from ${dailyTable} where day < $1::date`,
+    [before],
+  );
+  const oldEvents = await query(
+    `select *, to_char(occurred_at at time zone $1::text, 'YYYY-MM-DD') as import_day from ${eventsTable}
+     where environment = 'production' and occurred_at < ($2::date)::timestamp at time zone $1::text
+     order by occurred_at`,
+    [tz, before],
+  );
+
+  // old visit and visitor codes are re-scrambled with a key nobody keeps
+  const key = randomBytes(32);
+  const scramble = (v: unknown) => createHmac('sha256', key).update(String(v)).digest('hex').slice(0, 24);
+
+  const rows: (EventRow & { day: string; splitBy?: [string, string] })[] = [];
+  const engaged = new Map<string, (typeof rows)[number]>();
+  const merge = (id: unknown[], row: (typeof rows)[number]) => {
+    const k = JSON.stringify(id);
+    const existing = engaged.get(k);
+    if (existing) existing.duration_ms! += row.duration_ms!;
+    else {
+      engaged.set(k, row);
+      rows.push(row);
+    }
+  };
+  const left: Record<string, number> = {};
+
+  for (const old of oldEvents) {
+    const day = old.import_day as string;
+    const type = old.event_type as string;
+    const base = {
+      day,
+      app,
+      environment: 'production',
+      occurred_at: new Date(old.occurred_at as string | Date).toISOString(),
+      session: `old:${scramble(old.visit_id)}`,
+      visitor: old.visitor_hash ? scramble(old.visitor_hash) : null,
+      location: map.location ?? '/',
+      referrer: null,
+      campaign: null,
+      device: text(old.device_type, /^(mobile|tablet|desktop)$/),
+      browser: typeof old.browser === 'string' ? (BROWSERS[old.browser] ?? old.browser) : null,
+      os: null,
+      language: text(old.language, /^[a-z]{2,3}(-[A-Za-z0-9]{2,4})?$/),
+      country: text(old.country, /^[A-Z]{2}$/),
+      duration_ms: null,
+      props: null,
+    };
+    if (type === 'page_view') {
+      rows.push({ ...base, name: 'view', referrer: text(old.referrer_host, /^[a-z0-9.-]{1,100}$/) });
+      continue;
+    }
+    const spec = Object.hasOwn(map.events, type) ? map.events[type]! : null;
+    const name = spec?.name ?? type;
+    const def = spec ? catalogue.events[name] : undefined;
+    const ms = typeof old.duration_ms === 'number' ? old.duration_ms : null;
+    if (spec?.engagement && ms) merge([day, old.visit_id], { ...base, name: 'engagement', duration_ms: ms });
+    if (!spec || !def) {
+      left[type] = (left[type] ?? 0) + 1;
+      continue;
+    }
+    const value = spec.from?.map((column) => old[column]).find((v) => v !== null && v !== undefined);
+    const props = prop(def, spec.prop, value);
+    const row = { ...base, name, duration_ms: def.duration ? ms : null, props };
+    // the old daily totals count one timed event per visit and value, so these are added up the same way
+    if (spec.engagement && row.duration_ms) {
+      const split = spec.ms && value !== undefined ? ([spec.ms, String(value)] as [string, string]) : undefined;
+      merge([day, old.visit_id, name, value], { ...row, splitBy: split });
+    } else rows.push(row);
+  }
+
+  const daily = new Daily();
+  const rolled = new Set<string>();
+  const oldTotals = new Map<string, Totals>();
+  const totalsOf = (day: string) => {
+    const t = oldTotals.get(day) ?? { views: 0, visits: 0, visitors: 0 };
+    oldTotals.set(day, t);
+    return t;
+  };
+  for (const r of oldDaily) if (r.metric === '_rolled') rolled.add(r.day as string);
+  for (const r of oldDaily) {
+    if (r.metric === '_rolled') continue;
+    const [day, metric, dimension, value] = [r.day as string, r.metric as string, r.dimension as string, Number(r.value)];
+    translate(daily, o, day, metric, dimension, value);
+    if (metric === 'page_views') totalsOf(day).views += value;
+    if (metric === 'visits') totalsOf(day).visits += value;
+    if (metric === 'uniques') totalsOf(day).visitors += value;
+  }
+  // one view per visit is the only case where the old totals say how many visits bounced
+  for (const day of rolled)
+    if (daily.get(day, 'views') && daily.get(day, 'views') === daily.get(day, 'visits'))
+      daily.add(day, 'bounces', '', daily.get(day, 'visits'));
+
+  // days the old tracker had not totalled yet are totalled from their raw events, with TeleMoe's own query
+  const fresh = rows.filter((r) => !rolled.has(r.day));
+  const freshDays = [...new Set(fresh.map((r) => r.day))].sort();
+  if (freshDays.length) {
+    const computed = await query(
+      `with telemoe_events as (
+         select * from jsonb_to_recordset($6::text::jsonb) as x(app text, environment text, occurred_at timestamptz,
+           name text, session text, visitor text, location text, referrer text, campaign text, device text,
+           browser text, os text, language text, country text, duration_ms int, props jsonb)
+       ), ${AGGREGATE.replace(/^\s*with/, '')}
+       select day, metric, dimension, value from m where value > 0`,
+      [app, tz, 'production', freshDays[0], before, JSON.stringify(fresh)],
+    );
+    for (const r of computed) daily.add(r.day as string, r.metric as string, r.dimension as string, Number(r.value));
+    for (const r of fresh) if (r.splitBy) daily.add(r.day, `legacy:${r.splitBy[0]}`, r.splitBy[1], r.duration_ms!);
+    for (const day of freshDays) {
+      const own = fresh.filter((r) => r.day === day && r.name === 'view');
+      oldTotals.set(day, {
+        views: own.length,
+        visits: new Set(own.map((r) => r.session)).size,
+        visitors: new Set(own.map((r) => r.visitor).filter(Boolean)).size,
+      });
+    }
+  }
+
+  const days = [...oldTotals.keys()].sort().map((day) => ({
+    day,
+    old: oldTotals.get(day)!,
+    new: { views: daily.get(day, 'views'), visits: daily.get(day, 'visits'), visitors: daily.get(day, 'visitors') },
+  }));
+
+  for (const day of new Set([...daily.all().map((r) => r.day), ...rolled])) {
+    daily.add(day, 'legacy:imported', '', 1);
+    daily.add(day, '_rolled', '', 1);
+  }
+
+  const warnings: string[] = [];
+  const kept = keptProps(catalogue);
+  for (const name of new Set(daily.all().filter((r) => r.metric === 'prop').map((r) => r.dimension.split('=')[0]!)))
+    if (!kept.includes(name))
+      warnings.push(
+        `${name}: maintenance removes these values once they are older than ${o.rawDays ?? 90} days. ` +
+          'Add "keep": true to the property in the catalogue to keep them.',
+      );
+  if (days.some((d) => d.old.visitors))
+    warnings.push('The old site counted visitors. Turn on `visitors` in createTeleMoe, or the counts stay hidden.');
+
+  if (o.apply) {
+    await query(
+      `delete from telemoe_daily where app = $1::text and day in
+         (select day from telemoe_daily where app = $1::text and metric = 'legacy:imported')`,
+      [app],
+    );
+    await query(`delete from telemoe_events where app = $1::text and session like 'old:%'`, [app]);
+    await query(
+      `insert into telemoe_daily (app, day, metric, dimension, value)
+       select $1::text, day, metric, dimension, value
+       from jsonb_to_recordset($2::text::jsonb) as x(day date, metric text, dimension text, value bigint)
+       on conflict (app, day, metric, dimension) do update set value = excluded.value`,
+      [app, JSON.stringify(daily.all())],
+    );
+    for (let i = 0; i < rows.length; i += 500)
+      await insertEvents(query, rows.slice(i, i + 500).map(({ day, splitBy, ...row }) => row));
+  }
+
+  return { applied: !!o.apply, before, days, events: rows.length, left, warnings };
+}

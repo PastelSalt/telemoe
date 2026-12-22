@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // The `telemoe` command. It is written to be run by a coding agent as much as by a person.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { parseCatalogue } from '../protocol/catalogue.js';
 import { check } from './check.js';
 import { connect, hostOf, migrate } from './db.js';
+import { importHistory, type ImportReport } from './import.js';
 import { init, type Framework } from './init.js';
 
 const USAGE = `telemoe init [--framework next|astro|express|vercel] [--time-zone Area/City] [--app name] [--dry-run]
 telemoe migrate [--yes]
 telemoe check --url http://localhost:3000/api/t
+telemoe import [--map telemoe.import.json] [--before YYYY-MM-DD] [--yes]
 
 Run in the app's folder. Setup steps for an agent: node_modules/telemoe/AGENTS.md`;
 
@@ -16,6 +19,28 @@ Run in the app's folder. Setup steps for an agent: node_modules/telemoe/AGENTS.m
 function databaseUrl(): string | undefined {
   for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnvFile(file);
   return process.env.DATABASE_URL;
+}
+
+/** A JSON file of the app's, with its name in the message when it is missing. */
+function json(path: string): any {
+  if (!existsSync(path)) throw new Error(`TeleMoe: ${path} is missing (see node_modules/telemoe/AGENTS.md)`);
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function printImport(report: ImportReport) {
+  const totals = (t: { views: number; visits: number; visitors: number }) =>
+    `${t.views}/${t.visits}/${t.visitors}`.padEnd(16);
+  console.log(`\nviews/visits/visitors, days before ${report.before}\n${'day'.padEnd(12)}${'old'.padEnd(16)}new`);
+  let different = 0;
+  for (const d of report.days) {
+    const same = totals(d.old) === totals(d.new);
+    if (!same) different++;
+    console.log(`${d.day.padEnd(12)}${totals(d.old)}${totals(d.new)}${same ? '' : 'DIFFERENT'}`);
+  }
+  console.log(`\n${report.days.length} days, ${different} different. ${report.events} raw events.`);
+  for (const [type, n] of Object.entries(report.left)) console.log(`left behind: ${n} ${type} (not in the map or catalogue)`);
+  for (const warning of report.warnings) console.log(`WARN  ${warning}`);
+  return different;
 }
 
 async function main(): Promise<number> {
@@ -27,6 +52,8 @@ async function main(): Promise<number> {
       app: { type: 'string' },
       'dry-run': { type: 'boolean' },
       url: { type: 'string' },
+      map: { type: 'string' },
+      before: { type: 'string' },
       yes: { type: 'boolean' },
       help: { type: 'boolean' },
     },
@@ -67,6 +94,28 @@ async function main(): Promise<number> {
     await db?.close();
     for (const f of findings) console.log(`${{ ok: 'ok  ', warn: 'WARN', fail: 'FAIL' }[f.level]}  ${f.text}`);
     return findings.some((f) => f.level === 'fail') ? 1 : 0;
+  }
+
+  if (command === 'import') {
+    if (values.before && !/^\d{4}-\d{2}-\d{2}$/.test(values.before)) throw new Error(USAGE);
+    const catalogue = parseCatalogue(json('telemoe.catalogue.json'));
+    const map = json(values.map ?? 'telemoe.import.json');
+    const address = databaseUrl();
+    const db = address ? await connect(root, address) : null;
+    if (!db) throw new Error('TeleMoe: set DATABASE_URL, and install the app’s database driver first');
+    console.log(`Database: ${hostOf(address!)}`);
+    const options = { query: db.query, catalogue, map, before: values.before };
+    // always look first, and write only when every day matches
+    const different = printImport(await importHistory(options));
+    if (different) console.log('\nNothing was changed. Days differ, so fix the map before importing.');
+    else if (!values.yes)
+      console.log('\nNothing was changed. The old tables are only read. Ask the owner, then run again with --yes.');
+    else {
+      await importHistory({ ...options, apply: true });
+      console.log('\nCopied. The old tables were not touched.');
+    }
+    await db.close();
+    return different ? 1 : 0;
   }
 
   console.log(USAGE);

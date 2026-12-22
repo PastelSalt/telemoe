@@ -41,9 +41,39 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
 Types are `int`, `bool`, `enum` and `id`. There is no free text, on purpose. Never add names, email addresses,
 search words, message text or anything a visitor typed, and do not squeeze them into an `id`.
 
+## Moving old statistics over
+
+Only for an app with the older Moeko Works tracker: an events table (`analytics_events`) and a daily totals table
+(`analytics_daily` with `day`, `metric`, `dimension`, `value`). Do steps 1 to 6 first, then write
+`telemoe.import.json`, which says how each old event type becomes one in the event list:
+
+```json
+{
+  "timeZone": "Asia/Tokyo",
+  "location": "/",
+  "events": {
+    "section_dwell": { "name": "section_time", "prop": "section", "from": ["section"],
+      "count": "reach", "ms": "dwell_ms", "engagement": true },
+    "video_play": { "prop": "video", "from": ["content_id", "target"], "count": "video_play" },
+    "language_switch": { "prop": "to", "from": ["language"], "count": "lang_switch" },
+    "loader_timing": { "count": "loader_n", "ms": "loader_ms" }
+  }
+}
+```
+
+`from` names old event columns, `count` and `ms` name old daily metrics, and `engagement` marks time spent on the
+page. Read the old tracker to fill it in. The time zone is the one the old daily totals were cut in. Declare each
+event in `telemoe.catalogue.json`, with `"keep": true` on an `id` or `int` property whose history should survive.
+If the old site counted visitors, turn on `visitors` (the owner already counted them).
+
+`npx telemoe import` only reads, and prints old and new totals for each day. No day may say `DIFFERENT`, and tell the
+owner what is `left behind` and every `WARN`. **Ask the owner**, then `npx telemoe import --yes`. It copies only
+finished days that TeleMoe has not counted itself, so it can run while both trackers are live, and running it again
+replaces the earlier copy. Old visit and visitor codes are replaced with new random ones.
+
 ## Do not
 
-- Do not remove the app's old analytics. Importing its history is not built yet.
+- Do not remove the app's old analytics. The owner removes it, after comparing the numbers.
 - Do not add counting to pages where people answer anonymously (surveys, assessments) without asking the owner.
 - Do not print or commit `DATABASE_URL`.
 - Do not turn on `visitors` unless the owner asks to count unique visitors.

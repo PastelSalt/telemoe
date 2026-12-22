@@ -1,6 +1,6 @@
 # TeleMoe v0.1 design
 
-Status: **approved** 2026-12-22. Build steps 1 (collect), 2 (see) and 3 (set up) are written; steps 4 to 6 are not. This file is meant to be
+Status: **approved** 2026-12-22. Build steps 1 (collect), 2 (see) and 3 (set up) are written, and the importer of step 4. No site has moved yet; steps 5 and 6 are not written. This file is meant to be
 public with the code.
 
 ## Intent
@@ -253,16 +253,25 @@ that reads the raw table for the rest. Environments other than production are on
 
 ## Moving the existing sites
 
-`npx telemoe import` copies a site's old analytics into TeleMoe's tables.
+`npx telemoe import` copies a site's old analytics into TeleMoe's tables, using `telemoe.import.json` to say how
+each old event becomes a declared one.
 
 - It only reads the old tables. They are removed later, by hand, when the owner is satisfied.
-- A dry run is the default and prints old and new totals side by side for each day.
+- A dry run is the default and prints old and new totals side by side for each day. Nothing is written while any
+  day differs.
 - Daily totals move by renaming metrics. A metric with no TeleMoe equivalent is copied under `legacy:`.
-- Raw rows within retention move too. Properties the catalogue does not declare are left behind.
-- Old visitor codes are re-scrambled with a key that is thrown away, so daily counts survive and the old codes do
-  not.
+- Only finished days that TeleMoe has not counted itself are copied, so it can run beside the old tracker, and a
+  second run replaces the first copy.
+- Raw rows the old site still holds move too. Properties the catalogue does not declare are left behind, and days
+  the old tracker had not totalled are totalled from raw rows with TeleMoe's own query.
+- Old visit and visitor codes are re-scrambled with a key that is thrown away, so daily counts survive and the old
+  codes do not.
 - Each site keeps its own time zone, because daily totals cannot be re-cut.
 - Writing to a live database needs the owner's yes.
+
+**Known gap:** daily totals hold time per event, not per property value, so time per section is visible only for
+individual events (90 days). The old split is kept under `legacy:dwell_ms`. Close this before the old Hanon
+dashboard is removed.
 
 Order: `hanon-fansite` (14 days beside its old tracker), `kotoha-fansite`, `aqua-iro-archive`,
 `moekoworks_official`.
