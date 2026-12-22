@@ -72,6 +72,9 @@ It takes the page's font and text colour, so it follows light and dark. `--telem
 `--telemoe-border`, `--telemoe-muted` and `::part(tile | card | chart | button | warning)` change the rest. English
 and Japanese (`lang="ja"`); set `element.labels` to rename things.
 
+**Don't count this browser**, at the bottom of the screen, leaves your own visits out. It applies to that browser,
+on the same web address as the screen, from the next page load.
+
 The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only those for whom `authorize` returns `true`.
 
 ## What is stored

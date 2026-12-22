@@ -232,10 +232,10 @@ Also: with `auto`, calling `view()` right after `pushState` for the same page ad
 
 **Files:** Modify `src/dashboard/index.ts`, `src/dashboard/labels.ts`, `README.md`. Test: `tests/dashboard.test.ts`.
 
-- [ ] **Step 1: Failing test.** The loaded dashboard has a button "Don't count this browser". Clicking it sets `localStorage['telemoe:optout']` to `'1'` and relabels it "Count this browser again"; clicking again removes the key.
-- [ ] **Step 2:** Run it. Expected: FAIL, no button.
-- [ ] **Step 3:** Add the button in the footer row, with English and Japanese labels. It takes effect on the next page load, and only for pages on the same address.
-- [ ] **Step 4:** Tests pass. Commit: `feat: leave this browser out from the statistics screen`.
+- [x] **Step 1: Failing test.** The loaded dashboard has a button "Don't count this browser". Clicking it sets `localStorage['telemoe:optout']` to `'1'` and relabels it "Count this browser again"; clicking again removes the key.
+- [x] **Step 2:** Run it. Expected: FAIL, no button.
+- [x] **Step 3:** Add the button in the footer row, with English and Japanese labels. It takes effect on the next page load, and only for pages on the same address.
+- [x] **Step 4:** Tests pass. Commit: `feat: leave this browser out from the statistics screen`.
 
 ---
 

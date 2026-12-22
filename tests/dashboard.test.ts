@@ -110,6 +110,26 @@ describe('<telemoe-dashboard>', () => {
     expect((await show(() => new Response(null, { status: 500 }))).text()).toContain('Could not load');
   });
 
+  it('leaves this browser out when asked, and counts it again', async () => {
+    const { root } = await show(() => Response.json(summary()));
+    const button = (label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    button("Don't count this browser").click();
+    expect(localStorage.getItem('telemoe:optout')).toBe('1');
+    button('Count this browser again').click();
+    expect(localStorage.getItem('telemoe:optout')).toBeNull();
+    expect(button("Don't count this browser")).toBeDefined();
+  });
+
+  it('offers no opt-out where the browser stores nothing', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    const { root } = await show(() => Response.json(summary()));
+    expect(root.textContent).not.toContain('this browser');
+  });
+
   it('speaks Japanese, and lets the app rename things', async () => {
     const { element, text } = await show(() => Response.json(summary()), { lang: 'ja' });
     expect(text()).toContain('訪問');

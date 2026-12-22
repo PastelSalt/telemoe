@@ -20,6 +20,17 @@ function h(tag: string, attributes: Attributes = {}, ...children: (Child | Child
   return element;
 }
 
+/** The browser SDK reads this and then sends nothing. */
+const OPT_OUT = 'telemoe:optout';
+/** Whether this browser is left out; null where it stores nothing, so there is no choice to offer. */
+function leftOut(): boolean | null {
+  try {
+    return localStorage.getItem(OPT_OUT) === '1';
+  } catch {
+    return null;
+  }
+}
+
 const RANGES = [['today', 1], ['d7', 7], ['d30', 30], ['d90', 90], ['y1', 365], ['y5', 1826]] as const;
 const LISTS = ['location', 'referrer', 'campaign', 'country', 'device', 'browser', 'os', 'language'] as const;
 const unitsFor = (days: number): Unit[] =>
@@ -166,6 +177,7 @@ function define() {
       const years = s.retention.dailyYears;
       const tile = (key: string, value: string) =>
         h('div', { class: 'tile', part: 'tile' }, h('span', {}, this.#word(key)), h('strong', {}, value));
+      const out = leftOut();
       const lists = LISTS.filter((d) => s.top[d].length).map((d) => this.#card(this.#word(d), this.#list(d, s.top[d])));
       return [
         age === null ? warning('noBackup') : age > 14 * 86_400_000 ? warning('oldBackup') : null,
@@ -190,6 +202,9 @@ function define() {
           h('div', { class: 'group' },
             h('button', { type: 'button', part: 'button', onclick: () => void this.#load() }, this.#word('refresh')),
             h('button', { type: 'button', part: 'button', onclick: () => this.#download(s) }, this.#word('csv')),
+            out === null ? null
+              : h('button', { type: 'button', part: 'button', onclick: () => this.#leaveOut(!out) },
+                  this.#word(out ? 'countMe' : 'leaveMeOut')),
           ),
           h('footer', {},
             this.#word('kept').replace('{days}', String(s.retention.rawDays)).replace('{years}', String(years)),
@@ -297,6 +312,16 @@ function define() {
           ),
         ),
       );
+    }
+
+    #leaveOut(out: boolean) {
+      try {
+        if (out) localStorage.setItem(OPT_OUT, '1');
+        else localStorage.removeItem(OPT_OUT);
+      } catch {
+        /* storage filled up or was blocked since: the button keeps its old label */
+      }
+      this.#render();
     }
 
     #download(s: Summary) {
