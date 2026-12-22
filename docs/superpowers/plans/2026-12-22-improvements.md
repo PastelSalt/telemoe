@@ -245,10 +245,10 @@ Also: with `auto`, calling `view()` right after `pushState` for the same page ad
 
 **Files:** Modify `migrations/0001_telemoe.sql`, `docs/DESIGN.md`. Test: `tests/storage.test.ts`.
 
-- [ ] **Step 1: Failing test.** `select indexname from pg_indexes where tablename = 'telemoe_events'` includes `telemoe_events_visitor`.
-- [ ] **Step 2:** Add `create index if not exists telemoe_events_visitor on telemoe_events (app, visitor, occurred_at) where visitor is not null;`.
-- [ ] **Step 3:** Test passes. Measured on 50,000 events in a day, storing one batch went from 46 ms to 2 ms.
-- [ ] **Step 4:** Commit: `perf: index visitor codes`.
+- [x] **Step 1: Failing test.** `select indexname from pg_indexes where tablename = 'telemoe_events'` includes `telemoe_events_visitor`.
+- [x] **Step 2:** Add `create index if not exists telemoe_events_visitor on telemoe_events (app, visitor, occurred_at) where visitor is not null;`.
+- [x] **Step 3:** Test passes. Measured on 50,000 events in a day, storing one batch went from 46 ms to 2 ms.
+- [x] **Step 4:** Commit: `perf: index visitor codes`.
 
 ### Task 11: Continuous integration and a real driver (A10)
 

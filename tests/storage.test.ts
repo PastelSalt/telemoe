@@ -114,6 +114,13 @@ describe('summary', () => {
   });
 });
 
+describe('the tables', () => {
+  it('index visitor codes, which every counted page load looks up', async () => {
+    const rows = await db.query("select indexname from pg_indexes where tablename = 'telemoe_events'", []);
+    expect(rows.map((r) => r.indexname)).toContain('telemoe_events_visitor');
+  });
+});
+
 describe('maintenance', () => {
   it('runs by itself on the first request of a day', async () => {
     const telemoe = make();

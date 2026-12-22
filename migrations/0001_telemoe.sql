@@ -19,6 +19,7 @@ create table if not exists telemoe_events (
   props jsonb
 );
 create index if not exists telemoe_events_time on telemoe_events (app, occurred_at);
+create index if not exists telemoe_events_visitor on telemoe_events (app, visitor, occurred_at) where visitor is not null;
 
 create table if not exists telemoe_daily (
   app text not null,
