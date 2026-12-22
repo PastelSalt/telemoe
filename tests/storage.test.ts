@@ -59,7 +59,7 @@ describe('summary', () => {
     expect(s.top.referrer).toEqual([{ value: 'search.test', count: 1 }]);
     expect(s.top.hour).toEqual([{ value: '0:12', count: 3 }]); // Sunday noon in Tokyo
     expect(s.events).toEqual([
-      { name: 'section_time', count: 1, ms: 2000, props: { section: [{ value: 'news', count: 1 }] } },
+      { name: 'section_time', count: 1, ms: 2000, props: { section: [{ value: 'news', count: 1, ms: 2000 }] } },
       { name: 'video_play', count: 1, ms: 0, props: { video: [{ value: '7', count: 1 }], muted: [{ value: 'true', count: 1 }] } },
     ]);
     expect(s.activeNow).toBe(2);

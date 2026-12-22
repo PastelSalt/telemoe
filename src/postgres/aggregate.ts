@@ -34,4 +34,7 @@ m (day, metric, dimension, value) as (
   union all select day, 'event_ms', name, sum(duration_ms)::bigint from other where duration_ms is not null group by 1, 3
   union all select day, 'prop', name || '.' || kv.key || '=' || kv.value, count(*)
             from other cross join lateral jsonb_each_text(coalesce(props, '{}'::jsonb)) kv group by 1, 3
+  union all select day, 'prop_ms', name || '.' || kv.key || '=' || kv.value, sum(duration_ms)::bigint
+            from other cross join lateral jsonb_each_text(coalesce(props, '{}'::jsonb)) kv
+            where duration_ms is not null group by 1, 3
 )`;

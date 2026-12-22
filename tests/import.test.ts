@@ -123,7 +123,10 @@ describe('applying', () => {
     expect(s.top.hour).toEqual([{ value: '0:9', count: 3 }]); // 1 March 2026 is a Sunday
     const events = Object.fromEntries(s.events.map((e) => [e.name, e]));
     expect(events.section_time).toMatchObject({ count: 3, ms: 9000 });
-    expect(events.section_time!.props.section).toEqual([{ value: 'home', count: 2 }, { value: 'news', count: 1 }]);
+    expect(events.section_time!.props.section).toEqual([
+      { value: 'home', count: 2, ms: 6000 },
+      { value: 'news', count: 1, ms: 3000 },
+    ]);
     expect(events.video_play).toMatchObject({ count: 4, props: { video: [{ value: '12', count: 4 }] } });
     expect(events.language_switch!.props.to).toEqual([{ value: 'en', count: 1 }]);
     expect(events.loader_timing).toMatchObject({ count: 2, ms: 1500 });
@@ -137,10 +140,7 @@ describe('applying', () => {
       .map((r) => `${new Date(r.day).getDate()} ${r.metric} ${r.dimension} ${r.value}`)
       .sort();
     expect(legacy).toEqual([
-      '1 legacy:dwell_ms home 6000',
-      '1 legacy:dwell_ms news 3000',
       '1 legacy:gallery_open 7 5',
-      '5 legacy:dwell_ms home 3000',
     ]);
   });
 
@@ -149,7 +149,9 @@ describe('applying', () => {
     const s = await telemoe().summary({ from: '2026-03-05', to: '2026-03-05' });
     expect(s.totals).toEqual({ views: 2, visits: 2, visitors: 2, bounces: 2, avgVisitMs: 3000 });
     expect(s.maintainedThrough).toBe('2026-03-05');
-    expect(s.events.find((e) => e.name === 'section_time')).toMatchObject({ count: 1, ms: 3000 });
+    expect(s.events.find((e) => e.name === 'section_time')).toMatchObject({
+      count: 1, ms: 3000, props: { section: [{ value: 'home', count: 1, ms: 3000 }] },
+    });
     expect(s.events.find((e) => e.name === 'video_play')!.count).toBe(1);
   });
 

@@ -73,6 +73,13 @@ describe('<telemoe-dashboard>', () => {
     expect(text()).not.toContain('Visitors');
   });
 
+  it('shows the time spent on each value of a timed event', async () => {
+    const events = [{ name: 'section_time', count: 3, ms: 9000, props: { section: [{ value: 'home', count: 2, ms: 6000 }] } }];
+    const { text } = await show(() => Response.json(summary({ events })));
+    expect(text()).toContain('2 · 6s');
+    expect(toCsv(summary({ events }))).toContain('event,section_time.section=home,ms,6000');
+  });
+
   it('treats everything it shows as text', async () => {
     const { root, text } = await show(() => Response.json(summary()));
     expect(root.querySelector('img')).toBeNull();

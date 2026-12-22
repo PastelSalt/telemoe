@@ -206,10 +206,11 @@ function define() {
     #list(dimension: string, rows: Count[]) {
       const most = rows[0]?.count || 1;
       return h('ol', {},
-        rows.slice(0, 10).map(({ value, count }) => {
+        rows.slice(0, 10).map(({ value, count, ms }) => {
           const bar = h('i');
           bar.style.width = `${(count / most) * 100}%`;
-          return h('li', {}, bar, h('span', {}, this.#name(dimension, value)), h('span', {}, this.#number(count)));
+          const figure = ms ? `${this.#number(count)} · ${this.#duration(ms)}` : this.#number(count);
+          return h('li', {}, bar, h('span', {}, this.#name(dimension, value)), h('span', {}, figure));
         }),
       );
     }

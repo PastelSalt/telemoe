@@ -1,0 +1,100 @@
+{
+  "description": "Time spent is totalled per event and per property value, so it outlives the raw events.",
+  "catalogue": {
+    "app": "demo",
+    "events": {
+      "section_time": {
+        "duration": true,
+        "props": {
+          "section": {
+            "type": "enum",
+            "values": [
+              "home",
+              "news"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "config": {
+    "timeZone": "Asia/Tokyo"
+  },
+  "now": "2026-12-22T03:00:00.000Z",
+  "maintainAt": "2026-12-23T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": {
+      "origin": "https://app.test",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+    },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "context": {},
+      "events": [
+        {
+          "name": "section_time",
+          "location": "/",
+          "ago_ms": 0,
+          "ms": 4000,
+          "props": {
+            "section": "home"
+          }
+        },
+        {
+          "name": "section_time",
+          "location": "/",
+          "ago_ms": 0,
+          "ms": 1500,
+          "props": {
+            "section": "home"
+          }
+        },
+        {
+          "name": "section_time",
+          "location": "/",
+          "ago_ms": 0,
+          "ms": 700,
+          "props": {
+            "section": "news"
+          }
+        }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:3",
+    "rows": [
+      {
+        "name": "section_time",
+        "duration_ms": 4000,
+        "props": {
+          "section": "home"
+        }
+      },
+      {
+        "name": "section_time",
+        "duration_ms": 1500,
+        "props": {
+          "section": "home"
+        }
+      },
+      {
+        "name": "section_time",
+        "duration_ms": 700,
+        "props": {
+          "section": "news"
+        }
+      }
+    ],
+    "daily": [
+      "event section_time 3",
+      "event_ms section_time 6200",
+      "prop section_time.section=home 2",
+      "prop section_time.section=news 1",
+      "prop_ms section_time.section=home 5500",
+      "prop_ms section_time.section=news 700"
+    ]
+  }
+}

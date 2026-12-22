@@ -50,7 +50,10 @@ export function toCsv(s: Summary) {
   for (const e of s.events) {
     rows.push(['event', e.name, 'count', e.count]);
     for (const [prop, list] of Object.entries(e.props))
-      for (const { value, count } of list) rows.push(['event', `${e.name}.${prop}=${value}`, 'count', count]);
+      for (const { value, count, ms } of list) {
+        rows.push(['event', `${e.name}.${prop}=${value}`, 'count', count]);
+        if (ms) rows.push(['event', `${e.name}.${prop}=${value}`, 'ms', ms]);
+      }
   }
   return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }

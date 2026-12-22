@@ -98,8 +98,8 @@ function translate(daily: Daily, o: ImportOptions, day: string, metric: string, 
       if (props) daily.add(day, 'prop', `${spec.name}.${spec.prop}=${props[spec.prop!]}`, value);
     } else {
       daily.add(day, 'event_ms', spec.name, value);
-      // TeleMoe totals time per event, not per property: the split is kept aside
-      if (dimension) daily.add(day, `legacy:${metric}`, dimension, value);
+      const props = prop(def, spec.prop, dimension || null);
+      if (props) daily.add(day, 'prop_ms', `${spec.name}.${spec.prop}=${props[spec.prop!]}`, value);
     }
     return;
   }
@@ -167,7 +167,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
   const key = randomBytes(32);
   const scramble = (v: unknown) => createHmac('sha256', key).update(String(v)).digest('hex').slice(0, 24);
 
-  const rows: (EventRow & { day: string; splitBy?: [string, string] })[] = [];
+  const rows: (EventRow & { day: string })[] = [];
   const engaged = new Map<string, (typeof rows)[number]>();
   const merge = (id: unknown[], row: (typeof rows)[number]) => {
     const k = JSON.stringify(id);
@@ -218,10 +218,8 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
     const props = prop(def, spec.prop, value);
     const row = { ...base, name, duration_ms: def.duration ? ms : null, props };
     // the old daily totals count one timed event per visit and value, so these are added up the same way
-    if (spec.engagement && row.duration_ms) {
-      const split = spec.ms && value !== undefined ? ([spec.ms, String(value)] as [string, string]) : undefined;
-      merge([day, old.visit_id, name, value], { ...row, splitBy: split });
-    } else rows.push(row);
+    if (spec.engagement && row.duration_ms) merge([day, old.visit_id, name, value], row);
+    else rows.push(row);
   }
 
   const daily = new Daily();
@@ -260,7 +258,6 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
       [app, tz, 'production', freshDays[0], before, JSON.stringify(fresh)],
     );
     for (const r of computed) daily.add(r.day as string, r.metric as string, r.dimension as string, Number(r.value));
-    for (const r of fresh) if (r.splitBy) daily.add(r.day, `legacy:${r.splitBy[0]}`, r.splitBy[1], r.duration_ms!);
     for (const day of freshDays) {
       const own = fresh.filter((r) => r.day === day && r.name === 'view');
       oldTotals.set(day, {
@@ -284,7 +281,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
 
   const warnings: string[] = [];
   const kept = keptProps(catalogue);
-  for (const name of new Set(daily.all().filter((r) => r.metric === 'prop').map((r) => r.dimension.split('=')[0]!)))
+  for (const name of new Set(daily.all().filter((r) => r.metric.startsWith('prop')).map((r) => r.dimension.split('=')[0]!)))
     if (!kept.includes(name))
       warnings.push(
         `${name}: maintenance removes these values once they are older than ${o.rawDays ?? 90} days. ` +
@@ -308,7 +305,7 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
       [app, JSON.stringify(daily.all())],
     );
     for (let i = 0; i < rows.length; i += 500)
-      await insertEvents(query, rows.slice(i, i + 500).map(({ day, splitBy, ...row }) => row));
+      await insertEvents(query, rows.slice(i, i + 500).map(({ day, ...row }) => row));
   }
 
   return { applied: !!o.apply, before, days, events: rows.length, left, warnings };

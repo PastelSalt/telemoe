@@ -22,11 +22,19 @@ await db.exec(`
     ('browser', 'Chrome', 0.6), ('browser', 'Safari', 0.3), ('os', 'Android', 0.5), ('os', 'iOS', 0.3),
     ('language', 'ja', 0.6), ('language', 'en', 0.4), ('hour', '1:9', 0.2), ('hour', '3:12', 0.5),
     ('hour', '5:20', 0.9), ('hour', '6:21', 0.7), ('event', 'button_click', 0.2),
-    ('prop', 'button_click.which=hello', 0.2), ('_rolled', '', 0)
+    ('prop', 'button_click.which=hello', 0.2), ('event', 'section_time', 1.5), ('event_ms', 'section_time', 61000),
+    ('prop', 'section_time.section=home', 0.9), ('prop_ms', 'section_time.section=home', 43000),
+    ('prop', 'section_time.section=news', 0.6), ('prop_ms', 'section_time.section=news', 18000), ('_rolled', '', 0)
   ) as sample(metric, dimension, share)`);
 
 const telemoe = createTeleMoe({
-  catalogue: { app: 'demo', events: { button_click: { props: { which: { type: 'enum', values: ['hello'] } } } } },
+  catalogue: {
+    app: 'demo',
+    events: {
+      button_click: { props: { which: { type: 'enum', values: ['hello'] } } },
+      section_time: { duration: true, props: { section: { type: 'enum', values: ['home', 'news'] } } },
+    },
+  },
   query: async (sql, params) => (await db.query(sql, params)).rows,
   timeZone: 'Asia/Manila',
   environment: 'production',

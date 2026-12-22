@@ -107,7 +107,7 @@ export async function runMaintenance(query: Query, o: Maintenance) {
   );
   await query(`delete from telemoe_daily where app = $1::text and day < $2::date`, [o.app, o.dailyFrom]);
   await query(
-    `delete from telemoe_daily where app = $1::text and metric = 'prop' and day < $2::date
+    `delete from telemoe_daily where app = $1::text and metric in ('prop', 'prop_ms') and day < $2::date
        and split_part(dimension, '=', 1) not in (select jsonb_array_elements_text($3::text::jsonb))`,
     [o.app, o.detailFrom, JSON.stringify(o.keptProps)],
   );

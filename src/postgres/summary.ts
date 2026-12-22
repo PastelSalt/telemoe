@@ -3,7 +3,8 @@ import { AGGREGATE } from './aggregate.js';
 import { lastRolledDay, type Query } from './store.js';
 
 type DayRow = { day: string; metric: string; dimension: string; value: number };
-export type Count = { value: string; count: number };
+/** `ms` is there for a property value of a timed event. */
+export type Count = { value: string; count: number; ms?: number };
 export type Summary = {
   totals: { views: number; visits: number; visitors: number | null; bounces: number; avgVisitMs: number | null };
   days: { day: string; views: number; visits: number; visitors: number | null }[];
@@ -107,7 +108,17 @@ function shape(rows: DayRow[], o: SummaryInput) {
       name,
       count,
       ms: sums.get('event_ms')?.get(name) ?? 0,
-      props: Object.fromEntries([...byProp].map(([p, v]) => [p, ranked(v).slice(0, TOP)])),
+      props: Object.fromEntries(
+        [...byProp].map(([p, v]) => [
+          p,
+          ranked(v)
+            .slice(0, TOP)
+            .map((c) => {
+              const ms = sums.get('prop_ms')?.get(`${name}.${p}=${c.value}`);
+              return ms ? { ...c, ms } : c;
+            }),
+        ]),
+      ),
     };
   });
   const timed = total('visits_timed');

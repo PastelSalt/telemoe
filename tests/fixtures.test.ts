@@ -27,5 +27,14 @@ describe('fixtures', () => {
     const rows = await db.all('telemoe_events');
     expect(rows).toHaveLength(f.expect.rows.length);
     expect(rows.map((r) => ({ ...r, occurred_at: r.occurred_at.toISOString() }))).toMatchObject(f.expect.rows);
+    if (!f.expect.daily) return;
+    // what is left once the day has ended and been totalled
+    const later = createTeleMoe({
+      catalogue: f.catalogue, query: db.query, now: () => new Date(f.maintainAt), ...f.config,
+    });
+    await later.maintain();
+    const daily = (await db.all('telemoe_daily')).filter((r) => r.metric !== '_rolled');
+    const totals = daily.map((r) => `${r.metric} ${r.dimension} ${r.value}`.replace('  ', ' ')).sort();
+    expect(totals).toEqual(f.expect.daily);
   });
 });

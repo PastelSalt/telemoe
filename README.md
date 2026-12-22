@@ -84,7 +84,8 @@ and the events and properties you declare. There is no free-text property type.
   opt-out choice.
 - Counting visitors is off by default. When on, it stores a hash that changes daily. That is pseudonymous data,
   not anonymous data.
-- Individual events are kept 90 days, daily totals 5 years. Both are settings.
+- Individual events are kept 90 days, daily totals 5 years. Both are settings. Daily totals hold counts, and time
+  spent per event and per property value; nothing about one visit.
 - Imported history follows the same retention. Its old visit and visitor codes are replaced with new ones.
 - DNT and Global Privacy Control switch off the visitor hash, or all recording with `privacySignals: 'drop'`.
 

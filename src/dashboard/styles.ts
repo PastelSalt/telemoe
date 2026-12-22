@@ -39,7 +39,7 @@ li { position: relative; display: flex; justify-content: space-between; gap: 1em
 li i { position: absolute; inset: 1px auto 1px 0; background: var(--accent); opacity: .18; border-radius: 4px; }
 li span:first-of-type { overflow-wrap: anywhere; }
 li span { position: relative; }
-li span:last-child { font-variant-numeric: tabular-nums; }
+li span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .week { display: grid; grid-template-columns: 3em repeat(24, minmax(0, 1fr)); gap: 1px; font-size: .75em; }
 .week > * { min-width: 0; }
 .week b { font-weight: normal; color: var(--muted); }

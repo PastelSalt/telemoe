@@ -194,7 +194,8 @@ t.optOut(); t.optIn(); t.isOptedOut();
 
 Names match `^[a-z][a-z0-9_]{0,39}$`. Types are `int`, `bool`, `enum` and `id` (a required anchored pattern).
 There is no free-text type. An undeclared property or wrong type drops that property, not the event.
-`enum` and `bool` counts are kept in daily totals; `int` and `id` only with `"keep": true`.
+`enum` and `bool` counts are kept in daily totals; `int` and `id` only with `"keep": true`. A timed event also
+keeps the total time for each of those values.
 
 ## Storage and retention
 
@@ -268,10 +269,6 @@ each old event becomes a declared one.
   codes do not.
 - Each site keeps its own time zone, because daily totals cannot be re-cut.
 - Writing to a live database needs the owner's yes.
-
-**Known gap:** daily totals hold time per event, not per property value, so time per section is visible only for
-individual events (90 days). The old split is kept under `legacy:dwell_ms`. Close this before the old Hanon
-dashboard is removed.
 
 Order: `hanon-fansite` (14 days beside its old tracker), `kotoha-fansite`, `aqua-iro-archive`,
 `moekoworks_official`.
