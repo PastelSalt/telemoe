@@ -57,7 +57,8 @@ const analytics = init({ endpoint: '/api/t', auto: true }); // counts every page
 analytics.track('language_switch', { to: 'en' });
 ```
 
-With a bundler, `import { init } from 'telemoe/browser'` instead.
+With a bundler, `import { init } from 'telemoe/browser'` instead. A route change is a change of path: with a router
+that keeps the page after `#`, leave `auto` off and call `view()` yourself.
 
 ## Statistics screen
 

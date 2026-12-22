@@ -16,7 +16,9 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
    `true` for everyone.
 4. Count pages: `init({ endpoint: '/api/t', auto: true })` once, in code every page runs; route changes are counted
    too. Where an address holds something private, pass `location`. A not-found page sends a fixed location such as
-   `/not-found`, never the address that was typed. Look for routes that hold a person's name or a code (`/user/<name>`)
+   `/not-found`, never the address that was typed: `auto` counts as soon as `init` runs, so `location` has to return
+   the fixed one there. Where it cannot tell in time, or the router keeps the page after `#`, leave `auto` off and
+   call `view()` on each page yourself. Look for routes that hold a person's name or a code (`/user/<name>`)
    and pass the SDK's `location` option to send a fixed form of them: no rule can recognise a name.
 5. Add the events the app is worth counting to `telemoe.catalogue.json` and call `track()` where they happen.
 6. Tables: run `npx telemoe migrate`. It names the database and changes nothing. **Ask the owner**, then run

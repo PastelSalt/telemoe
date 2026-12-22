@@ -52,6 +52,6 @@ td:first-child, th:first-child { text-align: left; }
 .scroll { max-height: 16em; overflow: auto; }
 footer { font-size: .85em; }
 /* older numbers, waiting for newer ones */
-[aria-busy="true"] :is(.tiles, .cards, .card) { opacity: .6; }
+[aria-busy="true"] :is(.tiles, .card) { opacity: .6; }
 ol + button { margin-top: .4em; font-size: .85em; }
 `;
