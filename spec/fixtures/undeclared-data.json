@@ -1,0 +1,23 @@
+{
+  "description": "Undeclared events, undeclared or wrongly typed properties and unknown fields are never stored.",
+  "catalogue": { "app": "demo", "events": { "language_switch": { "props": { "to": { "type": "enum", "values": ["ja", "en"] } } } } },
+  "config": { "timeZone": "UTC" },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": { "origin": "https://app.test", "user-agent": "Mozilla/5.0 (Windows NT 10.0) Firefox/133.0" },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "email": "a@b.test",
+      "events": [
+        { "name": "form_typed", "location": "/", "props": { "value": "my password" } },
+        { "name": "language_switch", "location": "/", "note": "secret", "props": { "to": "fr", "query": "private words" } }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:1",
+    "rows": [{ "name": "language_switch", "location": "/", "device": "desktop", "browser": "Firefox", "props": null }]
+  }
+}

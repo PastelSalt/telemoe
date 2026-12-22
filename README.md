@@ -1,0 +1,81 @@
+# TeleMoe
+
+Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL database, no third-party
+service. A Moeko Works project.
+
+**Status:** early. Collecting and summarising work. The dashboard, the `init`/`check` commands, the importer and
+backups are not built yet ([design](docs/DESIGN.md)). Not published to npm.
+
+## Use
+
+Create the tables once with `migrations/0001_telemoe.sql`.
+
+```ts
+import { neon } from '@neondatabase/serverless';
+import { createTeleMoe } from 'telemoe/server';
+
+const sql = neon(process.env.DATABASE_URL!);
+
+export const telemoe = createTeleMoe({
+  catalogue: {
+    app: 'my_site',
+    events: { language_switch: { props: { to: { type: 'enum', values: ['ja', 'en'] } } } },
+  },
+  query: (text, params) => sql.query(text, params),
+  timeZone: 'Asia/Tokyo',
+  authorize: (request) => isAdmin(request), // your own sign-in; without it nobody can read statistics
+});
+```
+
+Mount one path:
+
+```ts
+export const GET = telemoe.handle; // Next.js, Astro and other Request/Response frameworks
+export const POST = telemoe.handle;
+
+export default telemoe.node; // a plain Vercel function
+app.all('/api/t', telemoe.node); // Express
+```
+
+In the page, served from the same path, so no build step is needed:
+
+```js
+import { init } from '/api/t';
+const analytics = init({ endpoint: '/api/t' });
+analytics.view(); // call again on each route change
+analytics.track('language_switch', { to: 'en' });
+```
+
+With a bundler, `import { init } from 'telemoe/browser'` instead.
+
+`GET /api/t?stats&from=2026-12-01&to=2026-12-31` returns the numbers to whoever `authorize` allows.
+
+## What is stored
+
+Page location without query, fragment or identifier-like parts; referrer host; campaign tags; device class,
+browser, system, language and (if your host supplies it) country; a random per-tab session code; time on page;
+and the events and properties you declare. There is no free-text property type.
+
+- No IP address or User-Agent string is stored. No cookie. The only thing kept on the visitor's device is their
+  opt-out choice.
+- Counting visitors is off by default. When on, it stores a hash that changes daily. That is pseudonymous data,
+  not anonymous data.
+- Individual events are kept 90 days, daily totals 5 years. Both are settings.
+- DNT and Global Privacy Control switch off the visitor hash, or all recording with `privacySignals: 'drop'`.
+
+Say this, with your own settings, in your app's privacy page. TeleMoe does not make an app compliant with any law
+by itself.
+
+## Develop
+
+```
+npm install
+npm test
+npm run typecheck
+npm run demo
+```
+
+## Licence
+
+[MIT](LICENSE). The name is covered separately in [TRADEMARK.md](TRADEMARK.md). If you credit it:
+"Telemetry powered by TeleMoe".

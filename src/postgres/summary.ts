@@ -1,0 +1,113 @@
+// Reads: finished days from the daily totals, the rest from raw events, through the same definitions.
+import { AGGREGATE } from './aggregate.js';
+import { lastRolledDay, type Query } from './store.js';
+
+type DayRow = { day: string; metric: string; dimension: string; value: number };
+export type Count = { value: string; count: number };
+export type Summary = {
+  totals: { views: number; visits: number; visitors: number | null; bounces: number; avgVisitMs: number | null };
+  days: { day: string; views: number; visits: number; visitors: number | null }[];
+  top: Record<(typeof DIMENSIONS)[number], Count[]>;
+  events: { name: string; count: number; ms: number; props: Record<string, Count[]> }[];
+  activeNow: number;
+  maintainedThrough: string | null;
+  backupAt: string | null;
+};
+const DIMENSIONS = [
+  'location', 'referrer', 'campaign', 'country', 'device', 'browser', 'os', 'language', 'hour',
+] as const;
+const TOP = 50;
+
+export type SummaryInput = {
+  app: string;
+  timeZone: string;
+  environment: string;
+  /** every day of the range, in order */
+  days: string[];
+  dayAfter: string;
+  activeSince: string;
+  visitors: boolean;
+};
+
+export async function readSummary(query: Query, o: SummaryInput): Promise<Summary> {
+  const from = o.days[0]!;
+  const rolled = await lastRolledDay(query, o.app);
+  let rawFrom = from;
+  let rows: Record<string, unknown>[] = [];
+  // daily totals hold production only; other environments are read from raw events
+  if (o.environment === 'production' && rolled && rolled >= from) {
+    rows = await query(
+      `select to_char(day, 'YYYY-MM-DD') as day, metric, dimension, value from telemoe_daily
+       where app = $1::text and day >= $2::date and day < $3::date and day <= $4::date and metric <> '_rolled'`,
+      [o.app, from, o.dayAfter, rolled],
+    );
+    rawFrom = o.days.find((d) => d > rolled) ?? o.dayAfter;
+  }
+  if (rawFrom < o.dayAfter) {
+    const raw = await query(`${AGGREGATE} select day, metric, dimension, value from m where value > 0`, [
+      o.app, o.timeZone, o.environment, rawFrom, o.dayAfter,
+    ]);
+    rows = rows.concat(raw);
+  }
+  const [active] = await query(
+    `select count(distinct session) as n from telemoe_events
+     where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
+    [o.app, o.environment, o.activeSince],
+  );
+  const list = rows.map((r) => ({ ...r, value: Number(r.value) }) as DayRow);
+  return { ...shape(list, o), activeNow: Number(active?.n ?? 0), maintainedThrough: rolled, backupAt: null };
+}
+
+function shape(rows: DayRow[], o: SummaryInput) {
+  const sums = new Map<string, Map<string, number>>();
+  const perDay = new Map<string, number>();
+  for (const r of rows) {
+    const metric = sums.get(r.metric) ?? new Map<string, number>();
+    metric.set(r.dimension, (metric.get(r.dimension) ?? 0) + r.value);
+    sums.set(r.metric, metric);
+    perDay.set(`${r.day} ${r.metric}`, r.value);
+  }
+  const total = (metric: string) => sums.get(metric)?.get('') ?? 0;
+  const ranked = (entries: [string, number][]): Count[] =>
+    entries.map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  const top = Object.fromEntries(
+    DIMENSIONS.map((d) => {
+      const all = ranked([...(sums.get(d) ?? [])]);
+      return [d, d === 'hour' ? all : all.slice(0, TOP)];
+    }),
+  ) as Summary['top'];
+  const props = [...(sums.get('prop') ?? [])];
+  const events = ranked([...(sums.get('event') ?? [])]).map(({ value: name, count }) => {
+    const byProp = new Map<string, [string, number][]>();
+    for (const [dimension, n] of props) {
+      const eq = dimension.indexOf('=');
+      const [event, prop] = dimension.slice(0, eq).split('.');
+      if (event === name) byProp.set(prop!, [...(byProp.get(prop!) ?? []), [dimension.slice(eq + 1), n]]);
+    }
+    return {
+      name,
+      count,
+      ms: sums.get('event_ms')?.get(name) ?? 0,
+      props: Object.fromEntries([...byProp].map(([p, v]) => [p, ranked(v).slice(0, TOP)])),
+    };
+  });
+  const timed = total('visits_timed');
+  const at = (day: string, metric: string) => perDay.get(`${day} ${metric}`) ?? 0;
+  return {
+    totals: {
+      views: total('views'),
+      visits: total('visits'),
+      visitors: o.visitors ? total('visitors') : null,
+      bounces: total('bounces'),
+      avgVisitMs: timed ? Math.round(total('engaged_ms') / timed) : null,
+    },
+    days: o.days.map((day) => ({
+      day,
+      views: at(day, 'views'),
+      visits: at(day, 'visits'),
+      visitors: o.visitors ? at(day, 'visitors') : null,
+    })),
+    top,
+    events,
+  };
+}

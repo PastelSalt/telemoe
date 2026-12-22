@@ -1,0 +1,136 @@
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTeleMoe, type Config } from '../src/server/index.js';
+import { beacon, database, UA } from './db.js';
+
+const catalogue = {
+  app: 'demo',
+  events: {
+    video_play: { props: { video: { type: 'id', pattern: '^[0-9]+$' }, muted: { type: 'bool' } } },
+    section_time: { duration: true, props: { section: { type: 'enum', values: ['news', 'home'] } } },
+  },
+};
+let db: Awaited<ReturnType<typeof database>>;
+let clock: Date;
+const make = (extra: Partial<Config> = {}) =>
+  createTeleMoe({
+    catalogue, query: db.query, timeZone: 'Asia/Tokyo', now: () => clock,
+    visitors: true, clientIp: (h) => h.get('x-ip') ?? '', ...extra,
+  });
+const range = { from: '2026-12-19', to: '2026-12-22' };
+const at = (iso: string) => (clock = new Date(iso));
+
+/** Two visits on the 20th (Tokyo): one of two views with time and events, one bounce from another device. */
+async function visitOn(telemoe: ReturnType<typeof make>, day: string) {
+  at(`${day}T03:00:00Z`);
+  await telemoe.handle(
+    beacon(
+      [
+        { name: 'view', location: '/' },
+        { name: 'view', location: '/news' },
+        { name: 'engagement', location: '/news', ms: 8000 },
+        { name: 'video_play', props: { video: '7', muted: true } },
+        { name: 'section_time', ms: 2000, props: { section: 'news' } },
+      ],
+      { session: 'visit-a1', context: { referrer: 'search.test' }, headers: { 'x-ip': '1' } },
+    ),
+  );
+  await telemoe.handle(
+    beacon([{ name: 'view', location: '/' }], {
+      session: 'visit-b2', headers: { 'x-ip': '2', 'user-agent': UA.desktop },
+    }),
+  );
+}
+
+beforeAll(async () => {
+  db = await database();
+});
+beforeEach(() => db.reset());
+
+describe('summary', () => {
+  it('counts by the written definitions', async () => {
+    const telemoe = make();
+    await visitOn(telemoe, '2026-12-20');
+    at('2026-12-20T03:01:00Z');
+    const s = await telemoe.summary(range);
+    expect(s.totals).toEqual({ views: 3, visits: 2, visitors: 2, bounces: 1, avgVisitMs: 8000 });
+    expect(s.days).toContainEqual({ day: '2026-12-20', views: 3, visits: 2, visitors: 2 });
+    expect(s.days).toHaveLength(4);
+    expect(s.top.location).toEqual([{ value: '/', count: 2 }, { value: '/news', count: 1 }]);
+    expect(s.top.referrer).toEqual([{ value: 'search.test', count: 1 }]);
+    expect(s.top.hour).toEqual([{ value: '0:12', count: 3 }]); // Sunday noon in Tokyo
+    expect(s.events).toEqual([
+      { name: 'section_time', count: 1, ms: 2000, props: { section: [{ value: 'news', count: 1 }] } },
+      { name: 'video_play', count: 1, ms: 0, props: { video: [{ value: '7', count: 1 }], muted: [{ value: 'true', count: 1 }] } },
+    ]);
+    expect(s.activeNow).toBe(2);
+    expect(s.backupAt).toBeNull();
+  });
+
+  it('gives the same numbers after roll-up and after pruning', async () => {
+    const telemoe = make();
+    await visitOn(telemoe, '2026-12-19');
+    await visitOn(telemoe, '2026-12-20');
+    at('2026-12-22T03:00:00Z');
+    const numbers = async () => {
+      const { activeNow, maintainedThrough, ...rest } = await telemoe.summary(range);
+      return rest;
+    };
+    const before = await numbers();
+    expect(before.totals.views).toBe(6);
+    await telemoe.maintain();
+    await telemoe.maintain();
+    expect((await telemoe.summary(range)).maintainedThrough).toBe('2026-12-21');
+    expect(await numbers()).toEqual(before);
+
+    at('2027-05-01T03:00:00Z'); // past the 90 days of raw events
+    await telemoe.maintain();
+    expect(await db.all('telemoe_events')).toEqual([]);
+    const after = await numbers();
+    expect(after.totals).toEqual(before.totals);
+    expect(after.days).toEqual(before.days);
+    expect(after.top).toEqual(before.top);
+    // id values are kept only as long as raw events; enum and bool values stay
+    expect(after.events[1]!.props).toEqual({ muted: [{ value: 'true', count: 2 }] });
+    expect(after.events[0]!.props).toEqual(before.events[0]!.props);
+  });
+
+  it('counts an event that arrives just after midnight for the day it happened', async () => {
+    const telemoe = make();
+    at('2026-12-20T15:05:00Z'); // 00:05 on the 21st in Tokyo
+    await telemoe.maintain();
+    await telemoe.handle(beacon([{ name: 'view', location: '/', ago_ms: 9 * 60_000 }]));
+    at('2026-12-21T03:00:00Z');
+    await telemoe.maintain();
+    expect((await telemoe.summary(range)).days[1]).toMatchObject({ day: '2026-12-20', views: 1 });
+  });
+
+  it('keeps preview traffic out of production numbers', async () => {
+    await visitOn(make({ environment: 'preview' }), '2026-12-20');
+    expect((await make().summary(range)).totals.views).toBe(0);
+    expect((await make().summary({ ...range, environment: 'preview' })).totals.views).toBe(3);
+  });
+});
+
+describe('maintenance', () => {
+  it('runs by itself on the first request of a day', async () => {
+    const telemoe = make();
+    await visitOn(telemoe, '2026-12-19');
+    expect(await db.all('telemoe_daily')).toEqual([]);
+    await visitOn(telemoe, '2026-12-20');
+    expect((await db.all('telemoe_daily')).some((r) => r.metric === '_rolled')).toBe(true);
+  });
+
+  it('deletes daily totals only after the years they are kept', async () => {
+    const telemoe = make({ dailyYears: 1 });
+    await visitOn(telemoe, '2026-12-20');
+    at('2026-12-22T03:00:00Z');
+    await telemoe.maintain();
+    at('2027-12-19T03:00:00Z');
+    await telemoe.maintain();
+    const has = async () => (await db.all('telemoe_daily')).some((r) => r.metric === 'views');
+    expect(await has()).toBe(true);
+    at('2027-12-23T03:00:00Z');
+    await telemoe.maintain();
+    expect(await has()).toBe(false);
+  });
+});

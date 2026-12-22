@@ -1,0 +1,7 @@
+node_modules/
+dist/
+src/server/script.generated.ts
+.env*
+!.env.example
+# Private review: names weaknesses in live sites.
+docs/ARCHITECTURE-PROPOSAL.md

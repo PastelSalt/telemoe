@@ -1,0 +1,12 @@
+{
+  "description": "With privacySignals set to drop, a Global Privacy Control request stores nothing.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "UTC", "privacySignals": "drop" },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": { "origin": "https://app.test", "sec-gpc": "1", "user-agent": "Mozilla/5.0 (Windows NT 10.0) Firefox/133.0" },
+    "body": { "v": 1, "session": "fixture-session", "events": [{ "name": "view", "location": "/" }] }
+  },
+  "expect": { "outcome": "dropped:signal", "rows": [] }
+}

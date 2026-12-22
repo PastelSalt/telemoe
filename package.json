@@ -1,0 +1,43 @@
+{
+  "name": "telemoe",
+  "version": "0.1.0",
+  "description": "Privacy-first telemetry that runs inside your own app.",
+  "license": "MIT",
+  "author": "Moeko Works",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./browser": {
+      "types": "./dist/browser/index.d.ts",
+      "default": "./dist/browser/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.js"
+    },
+    "./migrations/*": "./migrations/*"
+  },
+  "files": [
+    "dist",
+    "migrations",
+    "spec"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && vitest run",
+    "demo": "node scripts/build.mjs && node scripts/demo.mjs",
+    "typecheck": "node scripts/build.mjs && tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "ajv": "^8.20.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

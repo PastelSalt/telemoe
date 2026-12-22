@@ -1,0 +1,204 @@
+import { createServer } from 'node:http';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTeleMoe, type Config } from '../src/server/index.js';
+import { beacon, database, UA } from './db.js';
+
+const catalogue = {
+  app: 'demo',
+  events: {
+    video_play: { props: { video: { type: 'id', pattern: '^[0-9]+$' } } },
+    language_switch: { props: { to: { type: 'enum', values: ['ja', 'en'] } } },
+  },
+};
+let db: Awaited<ReturnType<typeof database>>;
+let clock: Date;
+const make = (extra: Partial<Config> = {}) =>
+  createTeleMoe({ catalogue, query: db.query, timeZone: 'Asia/Tokyo', now: () => clock, ...extra });
+const view = (location = '/', extra = {}) => beacon([{ name: 'view', location }], extra);
+const outcome = async (telemoe: ReturnType<typeof make>, request: Request) =>
+  (await telemoe.handle(request)).headers.get('x-telemoe');
+
+beforeAll(async () => {
+  db = await database();
+});
+beforeEach(async () => {
+  await db.reset();
+  clock = new Date('2026-12-22T03:00:00Z'); // 12:00 in Tokyo
+  vi.restoreAllMocks();
+});
+
+describe('ingest', () => {
+  it('stores a view with coarse facts and nothing that identifies', async () => {
+    const telemoe = make({ country: (h) => h.get('x-country') });
+    const response = await telemoe.handle(
+      beacon([{ name: 'view', location: '/notes/991?token=secret', ago_ms: 1000 }], {
+        context: { locale: 'ja-JP', referrer: 'www.search.test' },
+        headers: { 'x-country': 'JP', 'x-forwarded-for': '203.0.113.9' },
+      }),
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-telemoe')).toBe('ok:1');
+    const [row] = await db.all('telemoe_events');
+    expect(row).toMatchObject({
+      app: 'demo', environment: 'production', name: 'view', session: 'session-1', visitor: null,
+      location: '/notes/:id', referrer: 'search.test', device: 'mobile', browser: 'Chrome', os: 'Android',
+      language: 'ja', country: 'JP',
+    });
+    expect((row!.occurred_at as Date).toISOString()).toBe('2026-12-22T02:59:59.000Z');
+    expect(JSON.stringify(row)).not.toMatch(/203\.0\.113|Mozilla|secret|991/);
+  });
+
+  it('drops the app’s own host as a referrer', async () => {
+    await make().handle(view('/', { context: { referrer: 'app.test' } }));
+    expect((await db.all('telemoe_events'))[0]!.referrer).toBeNull();
+  });
+
+  const reasons: [string, Partial<Config>, () => Request][] = [
+    ['disabled', { enabled: false }, () => view()],
+    ['bot', {}, () => view('/', { headers: { 'user-agent': 'Googlebot/2.1' } })],
+    ['excluded', { exclude: () => true }, () => view()],
+    ['origin', {}, () => view('/', { headers: { origin: 'https://evil.test' } })],
+    ['body', {}, () => beacon([{ name: 'view', location: 'x'.repeat(20_000) }])],
+    ['body', {}, () => new Request('https://app.test/api/t', { method: 'POST', headers: { 'user-agent': UA.phone, origin: 'https://app.test' }, body: 'not json' })],
+    ['empty', {}, () => beacon([{ name: 'undeclared' }])],
+    ['signal', { privacySignals: 'drop' }, () => view('/', { headers: { 'sec-gpc': '1' } })],
+  ];
+  it.each(reasons)('answers dropped:%s and stores nothing', async (reason, config, request) => {
+    expect(await outcome(make(config), request())).toBe(`dropped:${reason}`);
+    expect(await db.all('telemoe_events')).toEqual([]);
+  });
+
+  it('stops reading an over-long body that does not say its length', async () => {
+    let chunks = 0;
+    const endless = new ReadableStream({
+      pull(controller) {
+        if (++chunks > 100) controller.close();
+        else controller.enqueue(new Uint8Array(4096));
+      },
+    });
+    const request = new Request('https://app.test/api/t', {
+      method: 'POST', headers: { 'user-agent': UA.phone, origin: 'https://app.test' }, body: endless,
+      duplex: 'half',
+    } as RequestInit);
+    expect(await outcome(make(), request)).toBe('dropped:body');
+    expect(chunks).toBeLessThan(10);
+  });
+
+  it('refuses a request with no sign of where it came from', async () => {
+    const request = new Request('https://app.test/api/t', {
+      method: 'POST', headers: { 'user-agent': UA.phone }, body: '{}',
+    });
+    expect(await outcome(make(), request)).toBe('dropped:origin');
+  });
+
+  it('limits one address without touching the others', async () => {
+    const telemoe = make({ clientIp: (h) => h.get('x-ip') ?? '' });
+    const many = (ip: string) => beacon(Array(25).fill({ name: 'view', location: '/' }), { headers: { 'x-ip': ip } });
+    for (let i = 0; i < 8; i++) expect(await outcome(telemoe, many('a'))).toBe('ok:25');
+    expect(await outcome(telemoe, many('a'))).toBe('dropped:limit');
+    expect(await outcome(telemoe, many('b'))).toBe('ok:25');
+  });
+
+  it('does not apply the per-address limit to a whole site without clientIp', async () => {
+    const telemoe = make();
+    for (let i = 0; i < 10; i++)
+      expect(await outcome(telemoe, beacon(Array(25).fill({ name: 'view' })))).toBe('ok:25');
+  });
+
+  it('answers 204 when the database fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const telemoe = make({ query: async () => Promise.reject(new Error('down')) });
+    const response = await telemoe.handle(view());
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-telemoe')).toBe('dropped:error');
+    expect(await telemoe.track('language_switch', { to: 'ja' })).toBe(false);
+  });
+
+  it('records a server event without session or device', async () => {
+    expect(await make().track('language_switch', { to: 'ja', extra: 'x' })).toBe(true);
+    expect(await make().track('nope')).toBe(false);
+    expect(await db.all('telemoe_events')).toMatchObject([
+      { name: 'language_switch', session: null, device: null, props: { to: 'ja' } },
+    ]);
+  });
+});
+
+describe('visitors', () => {
+  const options = { visitors: true, clientIp: () => '203.0.113.9' };
+
+  it('hashes differently each day and keeps only two days of salts', async () => {
+    const telemoe = make(options);
+    for (const at of ['2026-12-20T03:00:00Z', '2026-12-21T03:00:00Z', '2026-12-22T03:00:00Z']) {
+      clock = new Date(at);
+      await telemoe.handle(view());
+      await telemoe.handle(view());
+    }
+    const hashes = (await db.all('telemoe_events')).map((r) => r.visitor as string);
+    expect(hashes).toHaveLength(6);
+    expect(new Set(hashes).size).toBe(3);
+    expect(hashes[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(await db.all('telemoe_salts')).toHaveLength(2);
+  });
+
+  it('makes no hash for a privacy signal', async () => {
+    await make(options).handle(view('/', { headers: { dnt: '1' } }));
+    expect((await db.all('telemoe_events'))[0]!.visitor).toBeNull();
+  });
+
+  it('needs clientIp', () => {
+    expect(() => make({ visitors: true })).toThrow(/clientIp/);
+  });
+});
+
+describe('GET', () => {
+  it('serves the SDK, or a script that does nothing when disabled', async () => {
+    const script = await (await make().handle(new Request('https://app.test/api/t'))).text();
+    expect(script).toMatch(/export\s*\{/);
+    const off = await make({ enabled: false }).handle(new Request('https://app.test/api/t'));
+    expect(off.headers.get('content-type')).toContain('text/javascript');
+    const module = await import(`data:text/javascript,${encodeURIComponent(await off.text())}`);
+    expect(() => module.init().view()).not.toThrow();
+  });
+
+  it('shows statistics only to whoever the app authorises', async () => {
+    const url = 'https://app.test/api/t?stats';
+    expect((await make().handle(new Request(url))).status).toBe(403);
+    const telemoe = make({ authorize: (r) => r.headers.get('cookie') === 'admin=1' });
+    expect((await telemoe.handle(new Request(url))).status).toBe(403);
+    const ok = await telemoe.handle(new Request(url, { headers: { cookie: 'admin=1' } }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect((await ok.json()).days).toHaveLength(30);
+  });
+
+  it('answers 400 for impossible ranges', async () => {
+    const telemoe = make({ authorize: () => true });
+    for (const range of ['from=2026-02-31', 'from=1000-01-01', 'from=2026-12-23&to=2026-12-01', 'to=soon'])
+      expect((await telemoe.handle(new Request(`https://app.test/api/t?stats&${range}`))).status).toBe(400);
+  });
+});
+
+describe('node adapter', () => {
+  it('works with a streamed body and with one the framework already parsed', async () => {
+    const telemoe = make();
+    let parse = false;
+    const server = createServer((req, res) => {
+      if (!parse) return void telemoe.node(req, res);
+      let text = '';
+      req.on('data', (c) => (text += c)).on('end', () => void telemoe.node(Object.assign(req, { body: text }), res));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as { port: number };
+    const send = () =>
+      fetch(`http://127.0.0.1:${port}/api/t`, {
+        method: 'POST',
+        headers: { origin: `http://127.0.0.1:${port}`, 'user-agent': UA.desktop },
+        body: JSON.stringify({ v: 1, session: 'session-1', events: [{ name: 'view', location: '/n' }] }),
+      });
+    expect((await send()).headers.get('x-telemoe')).toBe('ok:1');
+    parse = true;
+    expect((await send()).headers.get('x-telemoe')).toBe('ok:1');
+    server.close();
+    expect(await db.all('telemoe_events')).toHaveLength(2);
+  });
+});

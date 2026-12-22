@@ -1,0 +1,4 @@
+{
+  "version": "0.0.1",
+  "configurations": [{ "name": "telemoe-demo", "runtimeExecutable": "node", "runtimeArgs": ["scripts/demo.mjs"], "port": 4180 }]
+}

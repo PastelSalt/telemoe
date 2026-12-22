@@ -1,0 +1,37 @@
+{
+  "description": "A view and a declared event are stored; the address is cleaned and the event is dated by ago_ms.",
+  "catalogue": { "app": "demo", "events": { "video_play": { "props": { "video": { "type": "id", "pattern": "^[0-9]+$" } } } } },
+  "config": { "timeZone": "Asia/Tokyo" },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": {
+      "origin": "https://app.test",
+      "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "context": { "locale": "en-US", "referrer": "WWW.Search.test", "campaign": { "source": "news", "medium": "mail" } },
+      "events": [
+        { "name": "view", "location": "/orders/550e8400-e29b-41d4-a716-446655440000/?email=a@b.test", "ago_ms": 2000 },
+        { "name": "video_play", "location": "/news", "ago_ms": 0, "props": { "video": "12" } }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:2",
+    "rows": [
+      {
+        "app": "demo", "environment": "production", "occurred_at": "2026-12-22T02:59:58.000Z", "name": "view",
+        "session": "fixture-session", "visitor": null, "location": "/orders/:id", "referrer": "search.test",
+        "campaign": "news|mail", "device": "mobile", "browser": "Safari", "os": "iOS", "language": "en",
+        "country": null, "duration_ms": null, "props": null
+      },
+      {
+        "occurred_at": "2026-12-22T03:00:00.000Z", "name": "video_play", "location": "/news", "referrer": null,
+        "campaign": null, "props": { "video": "12" }
+      }
+    ]
+  }
+}

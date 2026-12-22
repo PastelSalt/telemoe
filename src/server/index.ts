@@ -1,0 +1,260 @@
+// TeleMoe inside an app's own backend: one handler that serves the browser SDK, takes events and answers
+// statistics requests.
+import { createHmac, randomBytes } from 'node:crypto';
+import { parseBeacon } from '../protocol/beacon.js';
+import { checkProps, keptProps, parseCatalogue, type Catalogue, type Props } from '../protocol/catalogue.js';
+import { MAX_BODY_BYTES } from '../protocol/limits.js';
+import { daySalt, insertEvents, runMaintenance, type EventRow, type Query } from '../postgres/store.js';
+import { readSummary, type Summary } from '../postgres/summary.js';
+import { BOT, browserOf, deviceOf, osOf } from './classify.js';
+import { nodeAdapter } from './node.js';
+import { rateLimiter } from './ratelimit.js';
+import script from './script.generated.js';
+import { addDays, dayClock, daysBetween, isDay } from './time.js';
+
+export type { Catalogue, Query, Summary };
+
+export type Config = {
+  /** the app's event list (spec/catalogue.schema.json) */
+  catalogue: unknown;
+  query: Query;
+  /** defines a "day", for example "Asia/Tokyo" */
+  timeZone: string;
+  environment?: 'production' | 'preview' | 'development';
+  enabled?: boolean;
+  rawDays?: number;
+  dailyYears?: number;
+  /** count daily visitors with a salted hash; needs clientIp */
+  visitors?: boolean;
+  privacySignals?: 'no-visitor' | 'drop';
+  clientIp?: (headers: Headers) => string;
+  country?: (headers: Headers) => string | null | undefined;
+  exclude?: (headers: Headers) => boolean;
+  /** who may read statistics; nobody unless this says yes */
+  authorize?: (request: Request) => boolean | Promise<boolean>;
+  now?: () => Date;
+};
+
+const NOOP_SCRIPT =
+  'export function init(){const n=()=>{};return{view:n,track:n,optOut:n,optIn:n,isOptedOut:()=>false,stop:n}}';
+const PER_ADDRESS = 200;
+const PER_INSTANCE = 2000;
+/** an event may be this late, so a day is rolled up only this long after it ends */
+const GRACE_MS = 15 * 60_000;
+
+export function createTeleMoe(config: Config) {
+  const {
+    query, timeZone, environment = 'production', enabled = true, rawDays = 90, dailyYears = 5,
+    visitors = false, privacySignals = 'no-visitor', clientIp, country, exclude, authorize,
+    now = () => new Date(),
+  } = config;
+  const catalogue = parseCatalogue(config.catalogue);
+  const app = catalogue.app;
+  const localDay = dayClock(timeZone); // throws on an unknown time zone
+  if (visitors && !clientIp) throw new Error('TeleMoe: visitors needs clientIp');
+  if (!(rawDays >= 1 && dailyYears >= 1)) throw new Error('TeleMoe: retention must be at least 1');
+
+  const limit = rateLimiter();
+  const limitKey = randomBytes(32);
+  let salt: { day: string; value: string } | null = null;
+  let maintained = { openDay: '', triedAt: 0 };
+
+  async function visitorOf(ip: string, ua: string, at: Date) {
+    const day = localDay(at);
+    if (salt?.day !== day) salt = { day, value: await daySalt(query, app, day, randomBytes(32).toString('hex')) };
+    return createHmac('sha256', salt.value).update(`${ip}|${ua}`).digest('hex').slice(0, 32);
+  }
+
+  async function ingest(request: Request): Promise<string> {
+    if (!enabled) return 'dropped:disabled';
+    const { headers } = request;
+    const ua = headers.get('user-agent') ?? '';
+    if (!ua || BOT.test(ua)) return 'dropped:bot';
+    if (exclude?.(headers)) return 'dropped:excluded';
+    const host = headers.get('host') ?? new URL(request.url).host;
+    if (!sameOrigin(headers, host)) return 'dropped:origin';
+    const text = await readCapped(request);
+    if (text === null) return 'dropped:body';
+    const beacon = parseBeacon(safeJson(text), catalogue);
+    if (!beacon) return 'dropped:body';
+    const signal = headers.get('dnt') === '1' || headers.get('sec-gpc') === '1';
+    if (signal && privacySignals === 'drop') return 'dropped:signal';
+
+    const at = now();
+    const ip = clientIp?.(headers) ?? '';
+    const key = ip ? createHmac('sha256', limitKey).update(ip).digest('hex') : 'all';
+    if (!limit(key, beacon.events.length || 1, ip ? PER_ADDRESS : PER_INSTANCE, at.getTime())) return 'dropped:limit';
+    if (!beacon.events.length) return 'dropped:empty';
+
+    const visitor = visitors && !signal && ip ? await visitorOf(ip, ua, at) : null;
+    const { context } = beacon;
+    const code = country?.(headers) ?? '';
+    const ownHost = host.split(':')[0]!.toLowerCase().replace(/^www\./, '');
+    const referrer = context.referrer === ownHost ? null : context.referrer;
+    const rows: EventRow[] = beacon.events.map((e) => ({
+      app,
+      environment,
+      occurred_at: new Date(at.getTime() - e.agoMs).toISOString(),
+      name: e.name,
+      session: beacon.session,
+      visitor,
+      location: e.location,
+      referrer: e.name === 'view' ? referrer : null,
+      campaign: e.name === 'view' ? context.campaign : null,
+      device: context.device ?? deviceOf(ua),
+      browser: browserOf(ua),
+      os: osOf(ua),
+      language: context.language?.split('-')[0] ?? null,
+      country: /^[A-Z]{2}$/.test(code) ? code : null,
+      duration_ms: e.durationMs,
+      props: e.props,
+    }));
+    await insertEvents(query, rows);
+    return `ok:${rows.length}`;
+  }
+
+  async function maintain() {
+    const at = now();
+    const today = localDay(at);
+    await runMaintenance(query, {
+      app,
+      timeZone,
+      openDay: localDay(new Date(at.getTime() - GRACE_MS)),
+      rawBefore: new Date(at.getTime() - rawDays * 86_400_000).toISOString(),
+      detailFrom: addDays(today, -rawDays),
+      dailyFrom: addDays(today, -Math.round(dailyYears * 365.25)),
+      saltFrom: addDays(today, -1),
+      keptProps: keptProps(catalogue),
+    });
+  }
+
+  /** The first request of a day does the housekeeping; a failure is retried an hour later. */
+  async function maintainWhenDue() {
+    const at = now().getTime();
+    const openDay = localDay(new Date(at - GRACE_MS));
+    if (maintained.openDay === openDay || at - maintained.triedAt < 3_600_000) return;
+    maintained = { openDay: maintained.openDay, triedAt: at };
+    try {
+      await maintain();
+      maintained = { openDay, triedAt: 0 };
+    } catch (error) {
+      console.error('TeleMoe maintenance failed:', (error as Error).message);
+    }
+  }
+
+  async function summary(range: { from: string; to: string; environment?: string }) {
+    const { from, to } = range;
+    const longest = Math.ceil(dailyYears * 366);
+    if (!isDay(from) || !isDay(to) || from > to || daysBetween(from, to) > longest)
+      throw new RangeError('TeleMoe: "from" and "to" must be YYYY-MM-DD, in order, within the retention period');
+    const days = Array.from({ length: daysBetween(from, to) + 1 }, (_, i) => addDays(from, i));
+    return readSummary(query, {
+      app,
+      timeZone,
+      environment: range.environment ?? 'production',
+      days,
+      dayAfter: addDays(to, 1),
+      activeSince: new Date(now().getTime() - 5 * 60_000).toISOString(),
+      visitors,
+    });
+  }
+
+  async function stats(request: Request, params: URLSearchParams) {
+    const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (!(await authorize?.(request))) return new Response(null, { status: 403, headers });
+    await maintainWhenDue();
+    const today = localDay(now());
+    const to = params.get('to') ?? today;
+    try {
+      const result = await summary({
+        from: params.get('from') ?? (isDay(to) ? addDays(to, -29) : ''),
+        to,
+        environment: params.get('environment') ?? undefined,
+      });
+      return Response.json(result, { headers });
+    } catch (error) {
+      return new Response(null, { status: error instanceof RangeError ? 400 : 500, headers });
+    }
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    if (request.method === 'POST') {
+      let outcome: string;
+      try {
+        outcome = await ingest(request);
+      } catch (error) {
+        console.error('TeleMoe could not record events:', (error as Error).message);
+        outcome = 'dropped:error';
+      }
+      if (outcome.startsWith('ok:')) await maintainWhenDue();
+      return new Response(null, { status: 204, headers: { 'x-telemoe': outcome, 'cache-control': 'no-store' } });
+    }
+    if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
+    const params = new URL(request.url).searchParams;
+    if (params.has('stats')) return stats(request, params);
+    if (params.has('dashboard')) return new Response(null, { status: 404 }); // the dashboard is not built yet
+    return new Response(enabled ? script : NOOP_SCRIPT, {
+      headers: {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=300',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
+
+  /** An event from the app's own server code. No session, device or visitor. */
+  async function track(name: string, props?: Props): Promise<boolean> {
+    if (!enabled || !Object.hasOwn(catalogue.events, name)) return false;
+    try {
+      await insertEvents(query, [
+        {
+          app, environment, occurred_at: now().toISOString(), name, session: null, visitor: null, location: null,
+          referrer: null, campaign: null, device: null, browser: null, os: null, language: null, country: null,
+          duration_ms: null, props: checkProps(catalogue.events[name]!, props),
+        },
+      ]);
+      return true;
+    } catch (error) {
+      console.error('TeleMoe could not record an event:', (error as Error).message);
+      return false;
+    }
+  }
+
+  return { handle, node: nodeAdapter(handle), track, maintain, summary };
+}
+
+function sameOrigin(headers: Headers, host: string) {
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return '';
+    }
+  };
+  const origin = headers.get('origin');
+  if (origin) return hostOf(origin) === host;
+  const site = headers.get('sec-fetch-site');
+  if (site) return site === 'same-origin';
+  return hostOf(headers.get('referer') ?? '') === host;
+}
+
+/** The body as text, or null as soon as it passes the limit, whatever its headers say. */
+async function readCapped(request: Request): Promise<string | null> {
+  if (!request.body) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

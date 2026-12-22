@@ -1,0 +1,115 @@
+// Writes: events, the daily salt, and maintenance. Every call is one statement, so no transactions are needed.
+import { AGGREGATE } from './aggregate.js';
+
+/** Runs one parameterised statement and returns its rows. */
+export type Query = (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>;
+
+export type EventRow = {
+  app: string;
+  environment: string;
+  occurred_at: string;
+  name: string;
+  session: string | null;
+  visitor: string | null;
+  location: string | null;
+  referrer: string | null;
+  campaign: string | null;
+  device: string | null;
+  browser: string | null;
+  os: string | null;
+  language: string | null;
+  country: string | null;
+  duration_ms: number | null;
+  props: object | null;
+};
+
+export async function insertEvents(query: Query, rows: EventRow[]) {
+  const columns =
+    'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
+  await query(
+    `insert into telemoe_events (${columns})
+     select ${columns} from jsonb_to_recordset($1::jsonb) as x(
+       app text, environment text, occurred_at timestamptz, name text, session text, visitor text, location text,
+       referrer text, campaign text, device text, browser text, os text, language text, country text,
+       duration_ms int, props jsonb)`,
+    [JSON.stringify(rows)],
+  );
+}
+
+/** The salt for a day, made by whoever asks first. Salts older than yesterday go at the same time. */
+export async function daySalt(query: Query, app: string, day: string, fresh: string): Promise<string> {
+  const [row] = await query(
+    `with gone as (delete from telemoe_salts where app = $1::text and day < $2::date - 1)
+     insert into telemoe_salts (app, day, salt) values ($1::text, $2::date, $3::text)
+     on conflict (app, day) do update set day = excluded.day returning salt`,
+    [app, day, fresh],
+  );
+  if (typeof row?.salt !== 'string') throw new Error('TeleMoe: no salt');
+  return row.salt;
+}
+
+export async function lastRolledDay(query: Query, app: string): Promise<string | null> {
+  const [row] = await query(
+    `select to_char(max(day), 'YYYY-MM-DD') as day from telemoe_daily where app = $1::text and metric = '_rolled'`,
+    [app],
+  );
+  return (row?.day as string | null) ?? null;
+}
+
+export type Maintenance = {
+  app: string;
+  timeZone: string;
+  /** days before this one are finished and may be rolled up */
+  openDay: string;
+  /** raw rows older than this instant are past retention */
+  rawBefore: string;
+  /** non-kept property totals older than this day are removed */
+  detailFrom: string;
+  /** daily totals older than this day are removed */
+  dailyFrom: string;
+  saltFrom: string;
+  keptProps: string[];
+};
+
+/** Rolls finished days into daily totals, then deletes what is past retention. Safe to repeat. */
+export async function runMaintenance(query: Query, o: Maintenance) {
+  let from = await lastRolledDay(query, o.app);
+  if (from) {
+    const [next] = await query(`select to_char($1::date + 1, 'YYYY-MM-DD') as day`, [from]);
+    from = next!.day as string;
+  } else {
+    const [first] = await query(
+      `select to_char(min(occurred_at at time zone $2::text), 'YYYY-MM-DD') as day
+       from telemoe_events where app = $1::text and environment = 'production'`,
+      [o.app, o.timeZone],
+    );
+    from = (first?.day as string | null) ?? null;
+  }
+  if (from && from < o.openDay) {
+    await query(
+      `${AGGREGATE}
+       insert into telemoe_daily (app, day, metric, dimension, value)
+       select $1::text, day::date, metric, dimension, value from m where value > 0
+       union all
+       select $1::text, d::date, '_rolled', '', 1
+       from generate_series($4::date, $5::date - 1, interval '1 day') as d
+       on conflict (app, day, metric, dimension) do update set value = excluded.value`,
+      [o.app, o.timeZone, 'production', from, o.openDay],
+    );
+  }
+  // production rows go only once their day is in the daily totals
+  await query(
+    `delete from telemoe_events where app = $1::text and occurred_at < $2::timestamptz
+       and (environment <> 'production' or occurred_at <
+         (select (max(day) + 1)::timestamp at time zone $3::text from telemoe_daily
+          where app = $1::text and metric = '_rolled'))`,
+    [o.app, o.rawBefore, o.timeZone],
+  );
+  await query(`delete from telemoe_daily where app = $1::text and day < $2::date`, [o.app, o.dailyFrom]);
+  await query(
+    `delete from telemoe_daily where app = $1::text and metric = 'prop' and day < $2::date
+       and split_part(dimension, '=', 1) not in (select jsonb_array_elements_text($3::jsonb))`,
+    [o.app, o.detailFrom, JSON.stringify(o.keptProps)],
+  );
+  await query(`delete from telemoe_salts where app = $1::text and day < $2::date`, [o.app, o.saltFrom]);
+}
