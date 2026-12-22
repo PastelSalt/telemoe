@@ -2,7 +2,7 @@
 // totals table) into TeleMoe's tables. It only reads the old tables, and without `apply` it writes nothing.
 import { createHmac, randomBytes } from 'node:crypto';
 import { AGGREGATE } from '../postgres/aggregate.js';
-import { insertEvents, type EventRow, type Query } from '../postgres/store.js';
+import { writeImportedDay, type EventRow, type Query } from '../postgres/store.js';
 import { checkProps, keptProps, type Catalogue, type EventDef } from '../protocol/catalogue.js';
 
 /** How one old event type, and its daily totals, become a TeleMoe event. */
@@ -40,6 +40,8 @@ export type ImportReport = {
   days: { day: string; old: Totals; new: Totals }[];
   /** raw events copied, or that would be */
   events: number;
+  /** days an earlier import already copied, left as they are */
+  skipped: string[];
   /** old event types that are not copied, with how many */
   left: Record<string, number>;
   warnings: string[];
@@ -50,6 +52,8 @@ export type ImportOptions = {
   map: ImportMap;
   before?: string;
   apply?: boolean;
+  /** copy again the days already imported, as far as the old tables still have them */
+  replace?: boolean;
   rawDays?: number;
   now?: () => Date;
 };
@@ -95,6 +99,16 @@ function fromDimension(spec: OldEvent, def: EventDef, dimension: string) {
   const keys = Object.keys(spec.props);
   const parts = dimension.split(':');
   return props(def, keys, (key) => parts[keys.indexOf(key)] || null);
+}
+
+function byDay<T extends { day: string }>(list: T[]) {
+  const days = new Map<string, T[]>();
+  for (const item of list) {
+    const day = days.get(item.day);
+    if (day) day.push(item);
+    else days.set(item.day, [item]);
+  }
+  return days;
 }
 
 /** "en-US" is stored as "en", as TeleMoe stores it. */
@@ -357,23 +371,34 @@ export async function importHistory(o: ImportOptions): Promise<ImportReport> {
   if (days.some((d) => d.old.visitors))
     warnings.push('The old site counted visitors. Turn on `visitors` in createTeleMoe, or the counts stay hidden.');
 
-  if (o.apply) {
-    await query(
-      `delete from telemoe_daily where app = $1::text and day in
-         (select day from telemoe_daily where app = $1::text and metric = 'legacy:imported')`,
-      [app],
-    );
-    await query(`delete from telemoe_events where app = $1::text and session like 'old:%'`, [app]);
-    await query(
-      `insert into telemoe_daily (app, day, metric, dimension, value)
-       select $1::text, day, metric, dimension, value
-       from jsonb_to_recordset($2::text::jsonb) as x(day date, metric text, dimension text, value bigint)
-       on conflict (app, day, metric, dimension) do update set value = excluded.value`,
-      [app, JSON.stringify(daily.all())],
-    );
-    for (let i = 0; i < rows.length; i += 500)
-      await insertEvents(query, rows.slice(i, i + 500).map(({ day, ...row }) => row));
+  // a day that was imported before is not touched again unless asked: the old tables may hold less of it by now
+  const done = new Set(
+    ready && !o.replace
+      ? (
+          await query(
+            `select to_char(day, 'YYYY-MM-DD') as day from telemoe_daily
+             where app = $1::text and metric = 'legacy:imported'`,
+            [app],
+          )
+        ).map((r) => r.day as string)
+      : [],
+  );
+  const totalsByDay = byDay(daily.all());
+  const rowsByDay = byDay(rows);
+  const found = [...new Set([...totalsByDay.keys(), ...rowsByDay.keys()])].sort();
+  let events = 0;
+  for (const day of found.filter((d) => !done.has(d))) {
+    const own = (rowsByDay.get(day) ?? []).map(({ day: _, ...row }) => row);
+    events += own.length;
+    if (o.apply)
+      await writeImportedDay(query, {
+        app,
+        day,
+        timeZone: tz,
+        totals: (totalsByDay.get(day) ?? []).map(({ day: _, ...total }) => total),
+        rows: own,
+      });
   }
 
-  return { applied: !!o.apply, before, days, events: rows.length, left, warnings };
+  return { applied: !!o.apply, before, days, events, skipped: found.filter((d) => done.has(d)), left, warnings };
 }

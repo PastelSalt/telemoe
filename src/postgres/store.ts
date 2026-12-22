@@ -25,10 +25,12 @@ export type EventRow = {
 
 const COLUMNS =
   'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
-const RECORDS = `jsonb_to_recordset($1::text::jsonb) as x(
+/** Event rows read from the JSON text in parameter `n`. */
+const records = (n: number) => `jsonb_to_recordset($${n}::text::jsonb) as x(
   app text, environment text, occurred_at timestamptz, name text, session text, visitor text, location text,
   referrer text, campaign text, device text, browser text, os text, language text, country text,
   duration_ms int, props jsonb)`;
+const RECORDS = records(1);
 
 /** A counted visitor's batch from one page, so that it can join the visit the visitor is already on. */
 export type Visit = {
@@ -61,6 +63,39 @@ export async function insertEvents(query: Query, rows: EventRow[], visit?: Visit
       JSON.stringify(rows), visit.app, visit.environment, visit.visitor, visit.session, visit.ownSince,
       visit.activeSince,
     ],
+  );
+}
+
+export type ImportedDay = {
+  app: string;
+  /** YYYY-MM-DD in `timeZone` */
+  day: string;
+  timeZone: string;
+  totals: { metric: string; dimension: string; value: number }[];
+  rows: EventRow[];
+};
+
+/**
+ * Makes one day of imported history hold exactly these totals and these `old:` rows. It is one statement, so an
+ * import that stops halfway leaves each day either as it was or wholly written.
+ */
+export async function writeImportedDay(query: Query, o: ImportedDay) {
+  // totals are updated in place: one statement cannot delete a key and insert it again
+  await query(
+    `with written as (
+       insert into telemoe_daily (app, day, metric, dimension, value)
+       select $1::text, $2::date, metric, dimension, value
+       from jsonb_to_recordset($4::text::jsonb) as t(metric text, dimension text, value bigint)
+       on conflict (app, day, metric, dimension) do update set value = excluded.value),
+     gone_totals as (
+       delete from telemoe_daily where app = $1::text and day = $2::date and (metric, dimension) not in
+         (select metric, dimension from jsonb_to_recordset($4::text::jsonb) as k(metric text, dimension text))),
+     gone_events as (
+       delete from telemoe_events where app = $1::text and session like 'old:%'
+         and occurred_at >= ($2::date)::timestamp at time zone $3::text
+         and occurred_at < ($2::date + 1)::timestamp at time zone $3::text)
+     insert into telemoe_events (${COLUMNS}) select ${COLUMNS} from ${records(5)}`,
+    [o.app, o.day, o.timeZone, JSON.stringify(o.totals), JSON.stringify(o.rows)],
   );
 }
 

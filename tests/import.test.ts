@@ -176,6 +176,54 @@ describe('applying', () => {
     expect([(await db.all('telemoe_events')).length, (await db.all('telemoe_daily')).length]).toEqual(first);
   });
 
+  const totals = () =>
+    db.query('select day::text as day, metric, dimension, value from telemoe_daily order by 1, 2, 3', []);
+  const on = async (day: string) => (await totals()).filter((r) => r.day === day);
+
+  test('running again keeps days the old tables no longer have', async () => {
+    await run({ apply: true });
+    const first = await totals();
+    await db.db.exec('delete from analytics_daily; delete from analytics_events');
+    await run({ apply: true });
+    await run({ apply: true, replace: true });
+    expect(await totals()).toEqual(first);
+  });
+
+  test('a day already imported is left alone unless replacing is asked for', async () => {
+    await run({ apply: true });
+    const first = await totals();
+    await oldEvent('2026-03-05T03:00:00Z', 'page_view', 'visit-c');
+    const report = await run({ apply: true });
+    expect(report.skipped).toEqual(['2026-03-01', '2026-03-05']);
+    expect(report.events).toBe(0);
+    expect(await totals()).toEqual(first);
+  });
+
+  test('replacing rewrites the days the old tables still have and no others', async () => {
+    await run({ apply: true });
+    const march1 = await on('2026-03-01');
+    await db.db.exec(`delete from analytics_daily where day = '2026-03-01'`);
+    await oldEvent('2026-03-05T03:00:00Z', 'page_view', 'visit-c');
+    expect((await run({ apply: true, replace: true })).skipped).toEqual([]);
+    expect(await on('2026-03-01')).toEqual(march1);
+    expect((await on('2026-03-05')).find((r) => r.metric === 'views')!.value).toBe(3);
+    expect((await db.all('telemoe_events')).filter((r) => r.name === 'view')).toHaveLength(3);
+  });
+
+  test('a day is copied whole or not at all, and running again finishes the job', async () => {
+    await db.db.exec(`alter table telemoe_events add constraint stop_at_5 check (occurred_at < '2026-03-05T00:00:00Z')`);
+    try {
+      await expect(run({ apply: true })).rejects.toThrow(/stop_at_5/);
+      expect((await on('2026-03-01')).length).toBeGreaterThan(0);
+      expect(await on('2026-03-05')).toEqual([]);
+    } finally {
+      await db.db.exec('alter table telemoe_events drop constraint stop_at_5');
+    }
+    expect((await run({ apply: true })).skipped).toEqual(['2026-03-01']);
+    const s = await telemoe().summary({ from: '2026-03-05', to: '2026-03-05' });
+    expect(s.totals).toEqual({ views: 2, visits: 2, visitors: 2, bounces: 2, avgVisitMs: 3000 });
+  });
+
   test('days TeleMoe has counted itself are left alone', async () => {
     const own = telemoe({ now: () => new Date('2026-03-05T05:00:00Z') });
     const response = await own.handle(beacon([{ name: 'view', location: '/', ago_ms: 0 }], { session: 'own-session' }));

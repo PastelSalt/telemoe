@@ -11,7 +11,7 @@ import { init, type Framework } from './init.js';
 const USAGE = `telemoe init [--framework next|astro|express|vercel] [--time-zone Area/City] [--app name] [--dry-run]
 telemoe migrate [--yes]
 telemoe check --url http://localhost:3000/api/t
-telemoe import [--map telemoe.import.json] [--before YYYY-MM-DD] [--yes]
+telemoe import [--map telemoe.import.json] [--before YYYY-MM-DD] [--replace] [--yes]
 
 Run in the app's folder. Setup steps for an agent: node_modules/telemoe/AGENTS.md`;
 
@@ -38,6 +38,8 @@ function printImport(report: ImportReport) {
     console.log(`${d.day.padEnd(12)}${totals(d.old)}${totals(d.new)}${same ? '' : 'DIFFERENT'}`);
   }
   console.log(`\n${report.days.length} days, ${different} different. ${report.events} raw events.`);
+  if (report.skipped.length)
+    console.log(`${report.skipped.length} days were imported before and are left as they are (--replace copies them again).`);
   for (const [type, n] of Object.entries(report.left)) console.log(`left behind: ${n} ${type} (not in the map or catalogue)`);
   for (const warning of report.warnings) console.log(`WARN  ${warning}`);
   return different;
@@ -54,6 +56,7 @@ async function main(): Promise<number> {
       url: { type: 'string' },
       map: { type: 'string' },
       before: { type: 'string' },
+      replace: { type: 'boolean' },
       yes: { type: 'boolean' },
       help: { type: 'boolean' },
     },
@@ -104,7 +107,7 @@ async function main(): Promise<number> {
     const db = address ? await connect(root, address) : null;
     if (!db) throw new Error('TeleMoe: set DATABASE_URL, and install the app’s database driver first');
     console.log(`Database: ${hostOf(address!)}`);
-    const options = { query: db.query, catalogue, map, before: values.before };
+    const options = { query: db.query, catalogue, map, before: values.before, replace: values.replace };
     // always look first, and write only when every day matches
     const different = printImport(await importHistory(options));
     if (different) console.log('\nNothing was changed. Days differ, so fix the map before importing.');

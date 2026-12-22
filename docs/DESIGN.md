@@ -276,8 +276,9 @@ each old event becomes a declared one.
 - A dry run is the default and prints old and new totals side by side for each day. Nothing is written while any
   day differs.
 - Daily totals move by renaming metrics. A metric with no TeleMoe equivalent is copied under `legacy:`.
-- Only finished days that TeleMoe has not counted itself are copied, so it can run beside the old tracker, and a
-  second run replaces the first copy.
+- Only finished days that TeleMoe has not counted itself are copied, so it can run beside the old tracker. A second
+  run adds the days not copied yet and leaves the rest; `--replace` copies those again, as far as the old tables still
+  have them. Each day is written in one statement, so an interrupted run leaves no half day.
 - Raw rows the old site still holds move too. Properties the catalogue does not declare are left behind, and days
   the old tracker had not totalled are totalled from raw rows with TeleMoe's own query.
 - Old visit and visitor codes are re-scrambled with a key that is thrown away, so daily counts survive and the old

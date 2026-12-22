@@ -76,8 +76,10 @@ If the old site counted visitors, turn on `visitors` (the owner already counted 
 
 `npx telemoe import` only reads, and prints old and new totals for each day. No day may say `DIFFERENT`, and tell the
 owner what is `left behind` and every `WARN`. **Ask the owner**, then `npx telemoe import --yes`. It copies only
-finished days that TeleMoe has not counted itself, so it can run while both trackers are live, and running it again
-replaces the earlier copy. Old visit and visitor codes are replaced with new random ones.
+finished days that TeleMoe has not counted itself, so it can run while both trackers are live. Running it again adds
+the days that are new since last time and leaves the days already copied. `--replace` copies those again, as far as the
+old tables still have them, and overwrites what TeleMoe holds for each such day, so **ask the owner** first. Old visit
+and visitor codes are replaced with new random ones.
 
 ## Do not
 
