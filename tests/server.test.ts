@@ -104,6 +104,20 @@ describe('ingest', () => {
     expect(await outcome(telemoe, many('b'))).toBe('ok:25');
   });
 
+  it('says when events are refused, once in five minutes and without the address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const telemoe = make({ clientIp: () => '203.0.113.9' });
+    const many = () => beacon(Array(25).fill({ name: 'view', location: '/' }));
+    for (let i = 0; i < 12; i++) await telemoe.handle(many());
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('over the limit');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('203.0.113');
+
+    clock = new Date(clock.getTime() + 5 * 60_000);
+    for (let i = 0; i < 9; i++) await telemoe.handle(many());
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it('does not apply the per-address limit to a whole site without clientIp', async () => {
     const telemoe = make();
     for (let i = 0; i < 10; i++)

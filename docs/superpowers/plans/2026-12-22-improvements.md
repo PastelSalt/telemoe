@@ -161,10 +161,10 @@ it('opens the statistics only for a plain yes', async () => {
 
 **Files:** Modify `src/cli/init.ts` (`serverModule`, `nextSteps`), `src/server/index.ts`, `AGENTS.md`. Test: `tests/cli.test.ts`, `tests/server.test.ts`.
 
-- [ ] **Step 1:** Confirm in Vercel's request-header documentation that `x-real-ip` is set by the platform and cannot be set by the visitor.
-- [ ] **Step 2: Failing tests.** `init` on a Vercel project writes a module containing `clientIp: (headers) => headers.get('x-real-ip') ?? ''`. For other hosts, `next` contains a step naming `clientIp`. In the server, twelve requests of 25 views with `clientIp` set and `console.warn` spied: the warning is logged exactly once and contains `over the limit`.
-- [ ] **Step 3:** Write the line for Vercel, add the step for other hosts (the header their trusted proxy sets), and warn at most once per five minutes per instance. No database write for a refused request.
-- [ ] **Step 4:** Tests pass. Commit: `fix: per-visitor limit by default on Vercel, and say when events are dropped`.
+- [x] **Step 1:** Confirm in Vercel's request-header documentation that `x-real-ip` is set by the platform and cannot be set by the visitor.
+- [x] **Step 2: Failing tests.** `init` on a Vercel project writes a module containing `clientIp: (headers) => headers.get('x-real-ip') ?? ''`. For other hosts, `next` contains a step naming `clientIp`. In the server, twelve requests of 25 views with `clientIp` set and `console.warn` spied: the warning is logged exactly once and contains `over the limit`.
+- [x] **Step 3:** Write the line for Vercel, add the step for other hosts (the header their trusted proxy sets), and warn at most once per five minutes per instance. No database write for a refused request.
+- [x] **Step 4:** Tests pass. Commit: `fix: per-visitor limit by default on Vercel, and say when events are dropped`.
 
 ### Task 6: Tokens in addresses are masked (A5)
 

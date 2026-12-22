@@ -60,6 +60,7 @@ export function createTeleMoe(config: Config) {
   if (!(rawDays >= 1 && dailyYears >= 1)) throw new Error('TeleMoe: retention must be at least 1');
 
   const limit = rateLimiter();
+  let warnedUntil = 0;
   const limitKey = randomBytes(32);
   let salt: { day: string; value: string } | null = null;
   let maintained = { openDay: '', triedAt: 0 };
@@ -88,7 +89,17 @@ export function createTeleMoe(config: Config) {
     const at = now();
     const ip = clientIp?.(headers) ?? '';
     const key = ip ? createHmac('sha256', limitKey).update(ip).digest('hex') : 'all';
-    if (!limit(key, beacon.events.length || 1, ip ? PER_ADDRESS : PER_INSTANCE, at.getTime())) return 'dropped:limit';
+    if (!limit(key, beacon.events.length || 1, ip ? PER_ADDRESS : PER_INSTANCE, at.getTime())) {
+      if (at.getTime() >= warnedUntil) {
+        warnedUntil = at.getTime() + 5 * 60_000;
+        console.warn(
+          ip
+            ? 'TeleMoe: events refused, one address is over the limit'
+            : 'TeleMoe: events refused, the app is over the limit. Set clientIp so that each visitor has their own.',
+        );
+      }
+      return 'dropped:limit';
+    }
     if (!beacon.events.length) return 'dropped:empty';
 
     const visitor = visitors && !signal && ip ? await visitorOf(ip, ua, at) : null;

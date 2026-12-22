@@ -9,7 +9,8 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
    `npm install telemoe` does not work. The lockfile records the commit.
 2. `npx telemoe init --time-zone <Area/City>`. Use the time zone the app's old statistics used, or the owner's.
    It writes the event list, the configuration (`lib/telemoe.*`), the endpoint, the statistics page and
-   `db/telemoe.sql`, and prints what is left. It never overwrites a file.
+   `db/telemoe.sql`, and prints what is left. It never overwrites a file. Off Vercel, set
+   `clientIp` as it says, or every visitor shares one limit.
 3. In the configuration, make `authorize` return `true` only for the signed-in owner or admin, using the app's own
    sign-in. If the app has none, leave it closed and tell the owner nobody can see the statistics yet. Never return
    `true` for everyone.

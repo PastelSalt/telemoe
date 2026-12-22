@@ -107,6 +107,17 @@ describe('init', () => {
     expect(read(root, 'lib/telemoe.js')).not.toContain('x-vercel-ip-country');
   });
 
+  test('limits each visitor by default on Vercel, and elsewhere says to', () => {
+    const line = "clientIp: (headers) => headers.get('x-real-ip') ?? ''";
+    const vercel = hanon();
+    expect(init(vercel, { timeZone: 'UTC' }).next.join('\n')).not.toContain('clientIp');
+    expect(read(vercel, 'lib/telemoe.js')).toContain(line);
+
+    const elsewhere = project({ name: 'api', type: 'module', dependencies: { express: '4', pg: '8' } });
+    expect(init(elsewhere, { timeZone: 'UTC' }).next.join('\n')).toContain('clientIp');
+    expect(read(elsewhere, 'lib/telemoe.js')).not.toContain(line);
+  });
+
   test('never overwrites a file, and a dry run writes nothing', () => {
     const root = hanon();
     writeFileSync(join(root, 'telemoe.catalogue.json'), '{"app":"mine","events":{}}');

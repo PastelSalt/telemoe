@@ -105,7 +105,7 @@ export const telemoe = createTeleMoe({
   query,
   timeZone: '${timeZone}', // what counts as a day; changing it later does not recount old days
   environment: ${ts ? `(${env}) as 'production' | 'preview' | 'development'` : env},
-${project.vercel ? "  country: (headers) => headers.get('x-vercel-ip-country'),\n" : ''}  authorize: () => false, // ${TODO}: return true only for the signed-in owner, or nobody sees the statistics
+${project.vercel ? "  clientIp: (headers) => headers.get('x-real-ip') ?? '', // set by Vercel; limits each visitor on their own\n  country: (headers) => headers.get('x-vercel-ip-country'),\n" : ''}  authorize: () => false, // ${TODO}: return true only for the signed-in owner, or nobody sees the statistics
 });
 `;
 }
@@ -191,6 +191,9 @@ function nextSteps(project: Project): string[] {
         ]
       : []),
     `In ${module}, make authorize return true only for the signed-in owner.`,
+    ...(project.vercel
+      ? []
+      : [`In ${module}, set clientIp to read the header your host or proxy puts the visitor's address in. Without it, all visitors share one limit.`]),
     bundled
       ? "Count pages in the site layout: import { init } from 'telemoe/browser'; init({ endpoint: '/api/t' }).view();"
       : "Count pages in each page's script: import { init } from '/api/t'; init({ endpoint: '/api/t' }).view();",
