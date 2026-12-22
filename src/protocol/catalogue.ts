@@ -83,3 +83,11 @@ export function keptProps(catalogue: Catalogue): string[] {
       .map(([key]) => `${name}.${key}`),
   );
 }
+
+/** Properties that are declared and not kept: their counts go when the raw events would. */
+export function droppedProps(catalogue: Catalogue): string[] {
+  const kept = new Set(keptProps(catalogue));
+  return Object.entries(catalogue.events)
+    .flatMap(([name, def]) => Object.keys(def.props ?? {}).map((key) => `${name}.${key}`))
+    .filter((prop) => !kept.has(prop));
+}

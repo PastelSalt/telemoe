@@ -2,7 +2,7 @@
 // statistics requests.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { parseBeacon } from '../protocol/beacon.js';
-import { checkProps, keptProps, parseCatalogue, type Catalogue, type Props } from '../protocol/catalogue.js';
+import { checkProps, droppedProps, keptProps, parseCatalogue, type Catalogue, type Props } from '../protocol/catalogue.js';
 import { MAX_BODY_BYTES } from '../protocol/limits.js';
 import { daySalt, insertEvents, lastRolledDay, runMaintenance, type EventRow, type Query } from '../postgres/store.js';
 import { readSummary, type Summary } from '../postgres/summary.js';
@@ -146,6 +146,7 @@ export function createTeleMoe(config: Config) {
       dailyFrom: addDays(today, -Math.round(dailyYears * 365.25)),
       saltFrom: addDays(today, -1),
       keptProps: keptProps(catalogue),
+      droppedProps: droppedProps(catalogue),
     });
   }
 

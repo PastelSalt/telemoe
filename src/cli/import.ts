@@ -162,7 +162,7 @@ async function ownFirstDay(query: Query, app: string, timeZone: string): Promise
     `select to_char(least(
        (select min(occurred_at at time zone $2::text)::date from telemoe_events
         where app = $1::text and environment = 'production' and (session is null or session not like 'old:%')),
-       (select min(day) from telemoe_daily d where d.app = $1::text and d.metric <> '_rolled' and not exists
+       (select min(day) from telemoe_daily d where d.app = $1::text and d.metric not in ('_rolled', '_kept') and not exists
          (select 1 from telemoe_daily i where i.app = d.app and i.day = d.day and i.metric = 'legacy:imported'))
      ), 'YYYY-MM-DD') as day`,
     [app, timeZone],

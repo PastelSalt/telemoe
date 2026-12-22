@@ -89,6 +89,7 @@
       }
     ],
     "daily": [
+      "_kept section_time.section 1",
       "event section_time 3",
       "event_ms section_time 6200",
       "prop section_time.section=home 2",

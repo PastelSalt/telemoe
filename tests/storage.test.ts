@@ -118,7 +118,8 @@ describe('maintenance', () => {
   it('runs by itself on the first request of a day', async () => {
     const telemoe = make();
     await visitOn(telemoe, '2026-12-19');
-    expect(await db.all('telemoe_daily')).toEqual([]);
+    // no day is finished yet, so there are no totals: only the note of which properties are kept
+    expect((await db.all('telemoe_daily')).filter((r) => r.metric !== '_kept')).toEqual([]);
     await visitOn(telemoe, '2026-12-20');
     expect((await db.all('telemoe_daily')).some((r) => r.metric === '_rolled')).toBe(true);
   });

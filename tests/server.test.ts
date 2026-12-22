@@ -262,6 +262,29 @@ describe('history stays safe', () => {
     await make().handle(view());
     expect(await old()).toBe(0);
   });
+
+  // older than rawDays on the test's clock
+  const oldProps = () =>
+    db.query(`insert into telemoe_daily (app, day, metric, dimension, value) values
+      ('demo', '2026-05-01', 'prop', 'language_switch.to=ja', 40),
+      ('demo', '2026-05-01', 'prop', 'video_play.video=7', 9)`, []);
+  const props = async () =>
+    (await db.all('telemoe_daily')).filter((r) => r.metric === 'prop').map((r) => r.dimension);
+
+  it('keeps the kept breakdowns of an event that was removed from the list', async () => {
+    await oldProps();
+    await make().maintain();
+    await make({ catalogue: { app: 'demo', events: {} } }).maintain();
+    expect(await props()).toEqual(['language_switch.to=ja']);
+  });
+
+  it('removes the breakdowns of a property that is no longer kept', async () => {
+    await oldProps();
+    await make().maintain();
+    const to = { type: 'enum', values: ['ja', 'en'], keep: false };
+    await make({ catalogue: { app: 'demo', events: { language_switch: { props: { to } } } } }).maintain();
+    expect(await props()).toEqual([]);
+  });
 });
 
 describe('GET', () => {

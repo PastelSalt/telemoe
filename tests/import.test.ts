@@ -112,6 +112,12 @@ describe('a dry run', () => {
 });
 
 describe('applying', () => {
+  test('maintenance before the first import does not hide the old days', async () => {
+    await createTeleMoe({ catalogue, query: db.query, timeZone: 'Asia/Tokyo', now }).maintain();
+    const report = await run({ apply: true });
+    expect(report.days.map((d) => d.day)).toEqual(['2026-03-01', '2026-03-05']);
+  });
+
   test('every number of a rolled-up day reads back through TeleMoe', async () => {
     await run({ apply: true });
     const s = await telemoe().summary({ from: '2026-03-01', to: '2026-03-01' });

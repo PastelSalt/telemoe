@@ -228,7 +228,8 @@ Both are settings. Each app's privacy page must state the values it uses.
 `occurred_at` is server time minus `ago_ms`. IP addresses and User-Agent strings have no column. Maintenance rolls
 a day into `telemoe_daily` in one statement, 15 minutes after it ends so that late events are counted, then deletes
 raw rows that are past retention and already rolled up, property counts not marked to keep that are older than
-`rawDays`, and daily rows older than `dailyYears`. It is safe to run twice. By itself it runs only where
+`rawDays`, and daily rows older than `dailyYears`. It is safe to run twice. Which properties are kept is written into
+`telemoe_daily` (metric `_kept`), so that renaming or removing an event does not delete the counts it kept. By itself it runs only where
 `environment` is `production`: another copy of the app may hold another event list, retention or time zone.
 `telemoe.maintain()` still runs wherever the app calls it. Migrations are SQL files that are run deliberately.
 

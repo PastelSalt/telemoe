@@ -97,6 +97,7 @@ export type Maintenance = {
   dailyFrom: string;
   saltFrom: string;
   keptProps: string[];
+  droppedProps: string[];
 };
 
 /** Rolls finished days into daily totals, then deletes what is past retention. Safe to repeat. */
@@ -133,11 +134,27 @@ export async function runMaintenance(query: Query, o: Maintenance) {
           where app = $1::text and metric = '_rolled'))`,
     [o.app, o.rawBefore, o.timeZone],
   );
-  await query(`delete from telemoe_daily where app = $1::text and day < $2::date`, [o.app, o.dailyFrom]);
+  // A property's counts outlive the raw events while a '_kept' row says it was last declared as kept. The row stays
+  // when the property or its event leaves the list, so that editing or renaming there deletes no history.
+  await query(
+    `insert into telemoe_daily (app, day, metric, dimension, value)
+     select $1::text, date '1970-01-01', '_kept', jsonb_array_elements_text($2::text::jsonb), 1
+     on conflict (app, day, metric, dimension) do nothing`,
+    [o.app, JSON.stringify(o.keptProps)],
+  );
+  await query(
+    `delete from telemoe_daily where app = $1::text and metric = '_kept'
+       and dimension in (select jsonb_array_elements_text($2::text::jsonb))`,
+    [o.app, JSON.stringify(o.droppedProps)],
+  );
+  await query(`delete from telemoe_daily where app = $1::text and day < $2::date and metric <> '_kept'`, [
+    o.app, o.dailyFrom,
+  ]);
   await query(
     `delete from telemoe_daily where app = $1::text and metric in ('prop', 'prop_ms') and day < $2::date
-       and split_part(dimension, '=', 1) not in (select jsonb_array_elements_text($3::text::jsonb))`,
-    [o.app, o.detailFrom, JSON.stringify(o.keptProps)],
+       and split_part(dimension, '=', 1) not in
+         (select dimension from telemoe_daily where app = $1::text and metric = '_kept')`,
+    [o.app, o.detailFrom],
   );
   await query(`delete from telemoe_salts where app = $1::text and day < $2::date`, [o.app, o.saltFrom]);
 }
