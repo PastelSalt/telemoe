@@ -15,6 +15,8 @@ export type Summary = {
   /** a day that ended more than a day ago is still not in the daily totals */
   maintenanceOverdue: boolean;
   retention: { rawDays: number; dailyYears: number };
+  /** what counts as a day, and the clock the hours are on */
+  timeZone: string;
   backupAt: string | null;
 };
 const DIMENSIONS = [
@@ -78,6 +80,7 @@ export async function readSummary(query: Query, o: SummaryInput): Promise<Summar
     maintainedThrough: rolled,
     maintenanceOverdue: late?.overdue === true,
     retention: o.retention,
+    timeZone: o.timeZone,
     backupAt: null,
   };
 }

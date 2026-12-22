@@ -22,6 +22,7 @@ button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -
 .tile, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .75em;
   min-width: 0; }
 .tile strong { display: block; font-size: 1.6em; }
+.tile small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .muted, .tile span, footer, summary, th { color: var(--muted); }
 .plot { display: flex; align-items: flex-end; gap: 2px; height: 10em; border-bottom: 1px solid var(--line);
   margin-top: .5em; }

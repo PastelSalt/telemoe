@@ -43,6 +43,8 @@ function define() {
     #unit: Unit = 'day';
     #metric: Metric = 'visits';
     #summary: Summary | null = null;
+    /** the same number of days just before, to compare with */
+    #before: Summary | null = null;
     #problem: 'denied' | 'failed' | null = null;
     #loading = true;
     #request = 0;
@@ -78,7 +80,7 @@ function define() {
     attributeChangedCallback(name: string, before: string | null) {
       if (!this.shadowRoot || before === null) return;
       if (name === 'endpoint') {
-        this.#summary = null; // another app's numbers
+        this.#summary = this.#before = null; // another app's numbers
         void this.#load();
       } else this.#render();
     }
@@ -100,9 +102,29 @@ function define() {
       }
       if (request !== this.#request) return; // a newer choice is on its way
       this.#summary = summary;
+      this.#before = null;
       this.#problem = problem;
       this.#loading = false;
       this.#render();
+      const before = summary && (await this.#previous(summary));
+      if (!before || request !== this.#request || !before.totals.views) return;
+      this.#before = before;
+      this.#render();
+    }
+
+    async #previous(s: Summary): Promise<Summary | null> {
+      const days = s.days.length;
+      // today is unfinished, and nothing is kept long enough to compare the longest ranges
+      if (days < 2 || days * 2 > s.retention.dailyYears * 366) return null;
+      const to = new Date(Date.parse(s.days[0]!.day) - 86_400_000).toISOString().slice(0, 10);
+      try {
+        const response = await fetch(`${this.getAttribute('endpoint') ?? '/api/t'}?stats&days=${days}&to=${to}`, {
+          headers: { accept: 'application/json' },
+        });
+        return response.ok ? ((await response.json()) as Summary) : null;
+      } catch {
+        return null; // the numbers stand on their own
+      }
     }
 
     get #language() {
@@ -185,25 +207,41 @@ function define() {
       const age = s.backupAt ? Date.now() - Date.parse(s.backupAt) : null;
       const t = s.totals;
       const years = s.retention.dailyYears;
-      const tile = (key: string, value: string) =>
-        h('div', { class: 'tile', part: 'tile' }, h('span', {}, this.#word(key)), h('strong', {}, value));
+      const was = this.#before?.totals;
+      const signed = (n: number, options: Intl.NumberFormatOptions = {}) =>
+        n.toLocaleString(this.#language, { ...options, signDisplay: 'exceptZero' });
+      const change = (now: number | null, then: number | null | undefined) =>
+        now === null || !then ? null : signed((now - then) / then, { style: 'percent', maximumFractionDigits: 0 });
+      const rate = (totals: Summary['totals']) =>
+        totals.visits ? Math.round((totals.bounces / totals.visits) * 100) : null;
+      const bounce = rate(t);
+      const bounced = was ? rate(was) : null;
+      const tile = (key: string, value: string, delta: string | null = null) =>
+        h('div', { class: 'tile', part: 'tile' }, h('span', {}, this.#word(key)), h('strong', {}, value),
+          delta === null ? null : h('small', {}, delta));
       const out = leftOut();
       const lists = LISTS.filter((d) => s.top[d].length).map((d) => this.#card(this.#word(d), this.#list(d, d, s.top[d])));
       return [
         age === null ? warning('noBackup') : age > 14 * 86_400_000 ? warning('oldBackup') : null,
         s.maintenanceOverdue ? warning('overdue') : null,
         h('div', { class: 'tiles' },
-          t.visitors === null ? null : tile('visitors', this.#number(t.visitors)),
-          tile('visits', this.#number(t.visits)),
-          tile('views', this.#number(t.views)),
-          tile('bounce', t.visits ? `${Math.round((t.bounces / t.visits) * 100)}%` : '–'),
-          tile('time', t.avgVisitMs === null ? '–' : this.#duration(t.avgVisitMs)),
+          t.visitors === null ? null
+            : tile('visitors', this.#number(t.visitors), change(t.visitors, was?.visitors)),
+          tile('visits', this.#number(t.visits), change(t.visits, was?.visits)),
+          tile('views', this.#number(t.views), change(t.views, was?.views)),
+          tile('bounce', bounce === null ? '–' : `${bounce}%`,
+            bounce === null || bounced === null ? null : `${signed(bounce - bounced)} ${this.#word('points')}`),
+          tile('time', t.avgVisitMs === null ? '–' : this.#duration(t.avgVisitMs),
+            change(t.avgVisitMs, was?.avgVisitMs)),
           tile('active', this.#number(s.activeNow)),
         ),
+        this.#before
+          ? h('p', { class: 'muted' }, this.#word('compared').replace('{days}', String(this.#before.days.length)))
+          : null,
         t.views || s.events.length ? null : h('p', { class: 'muted' }, this.#word('empty')),
         this.#trend(s),
         h('div', { class: 'cards' }, lists),
-        s.top.hour.length ? this.#week(s.top.hour) : null,
+        s.top.hour.length ? this.#week(s.top.hour, s.timeZone) : null,
         s.events.length
           ? h('section', {}, h('h3', {}, this.#word('events')),
               h('div', { class: 'cards' }, s.events.map((e) => this.#event(e))))
@@ -296,7 +334,7 @@ function define() {
       );
     }
 
-    #week(hours: Count[]) {
+    #week(hours: Count[], timeZone: string) {
       const week = weekHours(hours);
       const most = Math.max(1, ...week.flat());
       // 2026-06-01 is a Monday
@@ -304,6 +342,7 @@ function define() {
         new Date(Date.UTC(2026, 5, 1 + i)).toLocaleDateString(this.#language, { weekday: 'short', timeZone: 'UTC' });
       return this.#card(
         this.#word('hours'),
+        h('p', { class: 'muted' }, timeZone),
         h('div', { class: 'week' },
           h('b'),
           Array.from({ length: 24 }, (_, hour) => h('b', {}, hour % 6 === 0 ? hour : '')),

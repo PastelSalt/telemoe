@@ -17,13 +17,14 @@ const summary = (extra: Partial<Summary> = {}): Summary => ({
   activeNow: 1,
   maintainedThrough: '2026-11-30',
   maintenanceOverdue: false,
+  timeZone: 'Asia/Tokyo',
   retention: { rawDays: 90, dailyYears: 5 },
   backupAt: null,
   ...extra,
 });
 
-const show = async (response: () => Response, attributes: Record<string, string> = {}) => {
-  const fetch = vi.fn(async (_url: string) => response());
+const show = async (response: (url: string) => Response, attributes: Record<string, string> = {}) => {
+  const fetch = vi.fn(async (url: string) => response(url));
   vi.stubGlobal('fetch', fetch);
   const element = document.createElement('telemoe-dashboard');
   element.setAttribute('endpoint', '/api/t');
@@ -90,7 +91,7 @@ describe('<telemoe-dashboard>', () => {
     const { root, fetch } = await show(() => Response.json(summary()));
     [...root.querySelectorAll('button')].find((b) => b.textContent === '5 years')!.click();
     await vi.waitFor(() => expect(root.querySelector('[data-loading]')).toBeNull());
-    expect(fetch.mock.calls[1]![0]).toBe('/api/t?stats&days=1826');
+    expect(fetch.mock.calls.map((c) => c[0])).toContain('/api/t?stats&days=1826');
     const month = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Month')!;
     expect(month.getAttribute('aria-pressed')).toBe('true');
     expect(root.querySelector('.readout')!.textContent).toBe('Highest: 2026-12: 2');
@@ -141,7 +142,7 @@ describe('<telemoe-dashboard>', () => {
     fail = false;
     press(root, 'Try again');
     await vi.waitFor(() => expect(text()).toContain('Visits'));
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.filter((c) => !c[0].includes('to='))).toHaveLength(2);
   });
 
   it('keeps the numbers on screen while another range loads', async () => {
@@ -164,6 +165,37 @@ describe('<telemoe-dashboard>', () => {
     expect(text()).not.toContain('site10.example');
     press(root, 'Show all');
     expect(text()).toContain('site29.example');
+  });
+
+  const before = summary({ totals: { views: 3, visits: 6, visitors: null, bounces: 3, avgVisitMs: 65_000 } });
+  const tiles = (root: ShadowRoot) => [...root.querySelectorAll('.tile')].map((tile) => tile.textContent);
+
+  it('compares each number with the same number of days just before', async () => {
+    const { root, fetch, text } = await show((url) => Response.json(url.includes('to=') ? before : summary()));
+    await vi.waitFor(() => expect(text()).toContain('+100%'));
+    expect(fetch.mock.calls[1]![0]).toBe('/api/t?stats&days=2&to=2026-11-29');
+    expect(tiles(root)).toEqual([
+      'Visits3-50%', 'Page views6+100%', 'Bounce rate33%-17 pts', 'Average visit1m 5s0%', 'On the site now1',
+    ]);
+    expect(text()).toContain('2 days before');
+  });
+
+  it('compares nothing when the period before is empty, or for today', async () => {
+    const empty = summary({ totals: { views: 0, visits: 0, visitors: null, bounces: 0, avgVisitMs: null }, events: [] });
+    const first = await show((url) => Response.json(url.includes('to=') ? empty : summary()));
+    await vi.waitFor(() => expect(first.fetch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(tiles(first.root)[0]).toBe('Visits3');
+    expect(first.text()).not.toContain('before');
+
+    const today = await show(() => Response.json(summary({ days: [day('2026-12-01', 2)] })));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(today.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which time zone the hours are in', async () => {
+    const { text } = await show(() => Response.json(summary()));
+    expect(text()).toContain('Asia/Tokyo');
   });
 
   it('speaks Japanese, and lets the app rename things', async () => {

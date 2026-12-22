@@ -162,6 +162,8 @@ t.optOut(); t.optIn(); t.isOptedOut();
 - Takes the page's font and text colour and follows light or dark. `--telemoe-accent`, `--telemoe-surface`,
   `--telemoe-border` and `--telemoe-muted` set the rest; `::part()` allows deeper changes.
 - English and Japanese, with labels an app can override.
+- Each total shows its change against the same number of days just before, except for today, which is unfinished,
+  and when that period has no data. The hours name their time zone.
 - Charts are plain HTML and CSS with a table behind them. CSV export, with spreadsheet formulas neutralised.
 - Warnings at the top: no backup, stale backup, maintenance not run.
 

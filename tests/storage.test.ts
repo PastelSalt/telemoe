@@ -121,6 +121,13 @@ describe('the tables', () => {
   });
 });
 
+describe('the answer', () => {
+  it('names the time zone its days and hours are in', async () => {
+    at('2026-12-22T03:00:00Z');
+    expect((await make().summary(range)).timeZone).toBe('Asia/Tokyo');
+  });
+});
+
 describe('maintenance', () => {
   it('runs by itself on the first request of a day', async () => {
     const telemoe = make();

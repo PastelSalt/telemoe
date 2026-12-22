@@ -274,8 +274,8 @@ Also: with `auto`, calling `view()` right after `pushState` for the same page ad
 
 **Files:** Modify `src/postgres/summary.ts` (`Summary.timeZone: string`), `src/dashboard/index.ts`, `labels.ts`. Test: `tests/dashboard.test.ts`, `tests/storage.test.ts`.
 
-- [ ] **Step 1: Failing tests.** `summary()` returns the configured `timeZone`, shown beside the hours chart. Each tile except "active now" shows the change against the period of the same length ending the day before (`?stats&days=N&to=…`), and shows none when that period has no data.
-- [ ] **Step 2:** Implement, run, check at desktop and 375 px in `npm run demo`, commit: `feat: previous-period comparison and time zone on the statistics screen`.
+- [x] **Step 1: Failing tests.** `summary()` returns the configured `timeZone`, shown beside the hours chart. Each tile except "active now" shows the change against the period of the same length ending the day before (`?stats&days=N&to=…`), and shows none when that period has no data.
+- [x] **Step 2:** Implement, run, check at desktop and 375 px in `npm run demo`, commit: `feat: previous-period comparison and time zone on the statistics screen`.
 
 ---
 
