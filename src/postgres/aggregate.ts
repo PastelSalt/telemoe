@@ -34,6 +34,8 @@ m (day, metric, dimension, value) as (
             from pv where props->>'screen' is not null group by 1, 3
   union all select day, 'model', props->>'model', count(distinct session)
             from pv where props->>'model' is not null group by 1, 3
+  union all select day, 'version', props->>'version', count(distinct session)
+            from pv where props->>'version' is not null group by 1, 3
   union all select day, 'language', language, count(distinct session) from pv where language is not null group by 1, 3
   union all select day, 'hour', hour, count(*) from pv group by 1, 3
   union all select day, 'event', name, count(*) from other group by 1, 3

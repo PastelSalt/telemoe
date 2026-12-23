@@ -36,3 +36,26 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: npm ci
+      - run: npm run build
+      - run: flutter pub get
+        working-directory: clients/flutter
+      - run: flutter analyze
+        working-directory: clients/flutter
+      # against a real server, so that the headers the client sends are checked as they arrive
+      - run: |
+          node scripts/app-server.mjs &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -s -o /dev/null http://127.0.0.1:4181/api/t
+          cd clients/flutter && TELEMOE_TEST_ENDPOINT=http://127.0.0.1:4181/api/t flutter test

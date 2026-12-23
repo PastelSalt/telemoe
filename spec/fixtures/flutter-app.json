@@ -1,0 +1,26 @@
+{
+  "description": "The request the Flutter client sends for its first view. The client's own test must produce exactly this body.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "Asia/Tokyo", "allowApps": ["ShopApp"] },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://api.test/api/t",
+    "headers": { "host": "api.test", "user-agent": "ShopApp/1.2.0 (Android)", "content-type": "text/plain;charset=UTF-8" },
+    "body": {
+      "v": 1,
+      "sdk": "flutter/0.1.0",
+      "session": "fixture-session",
+      "context": { "device": "mobile", "locale": "en", "width": 393 },
+      "events": [{ "name": "view", "location": "/orders", "ago_ms": 0 }]
+    }
+  },
+  "expect": {
+    "outcome": "ok:1",
+    "rows": [
+      {
+        "name": "view", "location": "/orders", "browser": "ShopApp", "os": "Android", "device": "mobile", "language": "en",
+        "props": { "screen": "390-429", "version": "1.2.0" }
+      }
+    ]
+  }
+}

@@ -1,8 +1,9 @@
 # TeleMoe research
 
-Three studies, all 2026-12-22: [accuracy and efficiency](#accuracy-and-efficiency),
-[an audit for room for improvement](#audit) and [what open-source projects do](#open-source). The work they lead to is
-planned in [superpowers/plans/2026-12-22-improvements.md](superpowers/plans/2026-12-22-improvements.md).
+Four studies: [accuracy and efficiency](#accuracy-and-efficiency), [an audit for room for improvement](#audit) and
+[what open-source projects do](#open-source), all 2026-12-22, with the work they lead to planned in
+[superpowers/plans/2026-12-22-improvements.md](superpowers/plans/2026-12-22-improvements.md); and
+[other platforms](#other-platforms), 2026-12-23.
 
 ## Accuracy and efficiency
 
@@ -227,3 +228,85 @@ No code was copied; only ideas are used.
 
 Not read: Matomo, PostHog, Ackee, Shynet. Only the files named above were read, not whole projects.
 
+## Other platforms
+
+Since this study: the Flutter client (`clients/flutter`), app versions and macOS apps are built. The tables below say
+what was true at `851c878`.
+
+Done 2026-12-23 against `851c878`. Question: what would it take to use TeleMoe from phone apps, desktop apps and
+servers that are not Node?
+
+**Answer: share the protocol, not the code.** A platform needs something that *sends* (a small client), and at most one
+server. Nothing has to be rewritten in another server language, and no shared native core is worth building: Aptabase,
+an open-source analytics for apps, has separate Flutter, Tauri, Swift and Kotlin SDKs that share only the JSON they
+send.
+
+### Clients
+
+| Platform | Today | What is left to do |
+|---|---|---|
+| Websites, any framework | `telemoe/browser` | nothing |
+| Tauri 2 | the browser SDK inside the window | bundle `telemoe/browser`; list `http://tauri.localhost` (Windows, Android) and `tauri://localhost` (macOS, Linux); add the server to the CSP `connect-src` |
+| Capacitor | the browser SDK | list `https://localhost` (Android) and `capacitor://localhost` (iOS) |
+| Electron | the browser SDK | serve the window from a custom protocol and list that origin. A `file://` window is refused, rightly: `null` is also what any sandboxed frame sends |
+| Flutter, native Android or iOS | no client | write one (Dart first): a session in memory, a queue, `view(screen)`, `track()`, time on screen from `AppLifecycleListener`, sent with a listed `User-Agent` |
+| Flutter web | no client | the Dart client, sending as a page: a browser does not let it choose its `User-Agent` |
+
+The built server accepts each of those origins when listed, and a listed app name. It drops Dart's default agent
+(`dropped:origin`) and `okhttp` and `Java` agents (`dropped:bot`), so a client must name itself. No page read says
+what `Origin` a Tauri or Capacitor window really sends with `fetch` or `sendBeacon`: try each on a real build.
+
+### What an app client needs that TeleMoe does not do yet
+
+1. **macOS apps are counted as "Other".** The system is read from the `User-Agent`, and `(macOS 15)` is not matched;
+   Android, iOS and Windows are.
+2. **Events kept while offline get the wrong time.** `ago_ms` stops at 10 minutes, so anything older is dated 10
+   minutes ago. Aptabase's Flutter SDK saves events to disk and sends the phone's clock. Better here: keep them in
+   memory only and drop what is older than 10 minutes.
+3. **No app version and no system version.** The protocol has no field for either, so two builds look alike.
+   Aptabase sends both. A `context.version` field would be an additive change.
+4. **The language must be written `en-US`.** Dart's `en_US` and three-part tags are not stored, so the client has to
+   reshape them.
+
+An installed iOS app can tell the iPhone model, which no browser can: `device_info_plus` has `modelName`
+("iPhone 16 Pro"), and Aptabase's Swift SDK sends the machine code. `context.model` accepts either, with
+`deviceModels` on.
+
+### Servers
+
+| Choice | Work | Keeping it right |
+|---|---|---|
+| Port the server half to each language (PHP, Java, Python) | about 800 lines each, plus the SQL | every change made once per language; `fixtures/` checks ingestion only |
+| **One small Node collector beside the app** | a few files, reusing this package | one code base |
+
+With a collector, pages post to it directly (`allowOrigins`, bundling `telemoe/browser`). For statistics the app's
+own backend checks who is signed in, then asks the collector with a secret header that `authorize` checks. That
+forwarding route is all the other language has to write. The collector can use the app's database. This has not been
+built or tried.
+
+If a Laravel package is wanted anyway: routes in `routes/api.php` are outside the CSRF check, and a package adds its
+own with `loadRoutesFrom` and `publishesMigrations`.
+
+### App stores
+
+An app published on Google Play or the App Store must declare these statistics, though they are first-party and have no
+advertising identifier. Google: "App interactions", for analytics; data tied to a random code still counts. Apple:
+"Product Interaction"; it is not "tracking" in Apple's sense. Whether reading the model on iOS needs a privacy
+manifest entry could not be read.
+
+### Sources
+
+Read on 2026-12-23; some long pages only as summaries, the Tauri origins and Capacitor's two origins among them
+(Capacitor's page gives the schemes, not the whole origin).
+
+- [Aptabase Flutter](https://github.com/aptabase/aptabase_flutter), [Tauri](https://github.com/aptabase/tauri-plugin-aptabase),
+  [Swift](https://github.com/aptabase/aptabase-swift), [Kotlin](https://github.com/aptabase/aptabase-kotlin)
+- Tauri [configuration](https://v2.tauri.app/reference/config/) and [CSP](https://v2.tauri.app/security/csp/),
+  [Capacitor configuration](https://capacitorjs.com/docs/config),
+  [Electron security](https://www.electronjs.org/docs/latest/tutorial/security)
+- [AppLifecycleListener](https://api.flutter.dev/flutter/widgets/AppLifecycleListener-class.html),
+  [Dart `userAgent`](https://api.dart.dev/dart-io/HttpClient/userAgent.html),
+  [`IosDeviceInfo`](https://pub.dev/documentation/device_info_plus/latest/device_info_plus/IosDeviceInfo-class.html)
+- Laravel [CSRF](https://laravel.com/docs/13.x/csrf) and [packages](https://laravel.com/docs/13.x/packages)
+- [Google Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469),
+  [Apple App Privacy details](https://developer.apple.com/app-store/app-privacy-details/)

@@ -32,7 +32,7 @@ function leftOut(): boolean | null {
 }
 
 const RANGES = [['today', 1], ['d7', 7], ['d30', 30], ['d90', 90], ['y1', 365], ['y5', 1826]] as const;
-const LISTS = ['location', 'referrer', 'campaign', 'country', 'platform', 'device', 'browser', 'os', 'screen', 'model', 'language'] as const;
+const LISTS = ['location', 'referrer', 'campaign', 'country', 'platform', 'device', 'browser', 'os', 'screen', 'model', 'version', 'language'] as const;
 const unitsFor = (days: number): Unit[] =>
   days <= 14 ? ['day'] : days <= 90 ? ['day', 'week'] : days <= 366 ? ['day', 'week', 'month'] : ['week', 'month'];
 

@@ -43,7 +43,8 @@ describe.skipIf(!mongoAddress)('MongoDB', () => {
   const pair = (extra: Partial<Config> = {}) => {
     const config: Config = {
       catalogue, timeZone: 'America/New_York', now: () => clock, visitors: true,
-      clientIp: (h) => h.get('x-ip') ?? '', country: (h) => h.get('x-country'), deviceModels: true, ...extra,
+      clientIp: (h) => h.get('x-ip') ?? '', country: (h) => h.get('x-country'), deviceModels: true,
+      allowApps: ['ShopApp'], ...extra,
     };
     return [
       createTeleMoe({ ...config, query: pg.query }),
@@ -78,7 +79,7 @@ describe.skipIf(!mongoAddress)('MongoDB', () => {
       };
       const headers: Record<string, string> = {
         'x-ip': pick(['203.0.113.1', '203.0.113.2', '203.0.113.3']),
-        'user-agent': pick([UA.phone, UA.desktop]),
+        'user-agent': pick([UA.phone, UA.desktop, 'ShopApp/1.4 (Android)', 'ShopApp/1.5 (iOS)']),
         ...(rnd(3) ? { 'x-country': pick(['JP', 'PH']) } : {}),
       };
       return { wait: rnd(45) * 60_000, events, session: `session-${rnd(40)}`, context, headers };
@@ -120,6 +121,8 @@ describe.skipIf(!mongoAddress)('MongoDB', () => {
       const outcomes = [];
       for (const telemoe of telemoes) {
         const request = beacon(t.events, { session: t.session, context: t.context, headers: t.headers });
+        // an installed app sends no Origin
+        if (t.headers['user-agent']!.startsWith('ShopApp/')) request.headers.delete('origin');
         outcomes.push((await telemoe.handle(request)).headers.get('x-telemoe'));
       }
       expect(outcomes[1]).toBe(outcomes[0]);
@@ -131,7 +134,7 @@ describe.skipIf(!mongoAddress)('MongoDB', () => {
     const before = await same(telemoes, '2026-03-01', last);
     expect(before.totals.views).toBeGreaterThan(100);
     expect(before.events.map((e) => e.name).sort()).toEqual(['language_switch', 'play']);
-    for (const list of [before.top.platform, before.top.screen, before.top.model]) expect(list.length).toBeGreaterThan(1);
+    for (const list of [before.top.platform, before.top.screen, before.top.model, before.top.version]) expect(list.length).toBeGreaterThan(1);
 
     for (const telemoe of telemoes) await telemoe.maintain();
     for (const read of [rawRows, dailyRows]) {

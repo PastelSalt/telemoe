@@ -8,7 +8,7 @@ import { postgresStore, type Query } from '../postgres/store.js';
 import { BOT, browserOf, deviceOf, osOf, screenOf } from './classify.js';
 import { nodeAdapter } from './node.js';
 import { rateLimiter } from './ratelimit.js';
-import { appDevice, appOf, listedApps, listedOrigins } from './sources.js';
+import { appDevice, appOf, appVersion, listedApps, listedOrigins } from './sources.js';
 import dashboard from './dashboard.generated.js';
 import script from './script.generated.js';
 import type { EventRow, Metric, Store } from './store.js';
@@ -150,7 +150,11 @@ export function createTeleMoe(config: Config) {
     // views take no declared properties, so theirs hold details of the device, with no change to the database
     const screen = context.width ? screenOf(context.width) : null;
     const model = config.deviceModels && !signal ? context.model : null;
-    const details = screen || model ? { ...(screen && { screen }), ...(model && { model }) } : null;
+    const version = installed ? appVersion(ua, installed) : null;
+    const details =
+      screen || model || version
+        ? { ...(screen && { screen }), ...(model && { model }), ...(version && { version }) }
+        : null;
     const rows: EventRow[] = beacon.events.map((e) => ({
       app,
       environment,

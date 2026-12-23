@@ -18,7 +18,7 @@ export type Summary = {
   backupAt: string | null;
 };
 const DIMENSIONS = [
-  'location', 'referrer', 'campaign', 'country', 'platform', 'device', 'browser', 'os', 'screen', 'model', 'language', 'hour',
+  'location', 'referrer', 'campaign', 'country', 'platform', 'device', 'browser', 'os', 'screen', 'model', 'version', 'language', 'hour',
 ] as const;
 const TOP = 50;
 

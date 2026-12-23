@@ -63,7 +63,7 @@ describe('device model', () => {
       body: JSON.stringify({ v: 1, session: 'session-2', context: { model: 'iPhone15,2' }, events: [{ name: 'view', location: '/' }] }),
     });
     await telemoe.handle(app);
-    expect(await kept()).toEqual([{ screen: '390-429', model: 'SM-A546E' }, { model: 'iPhone15,2' }]);
+    expect(await kept()).toEqual([{ screen: '390-429', model: 'SM-A546E' }, { model: 'iPhone15,2', version: '1.0' }]);
   });
 
   it('is left out for a visitor who asks not to be tracked, and when it is no model name', async () => {
@@ -71,6 +71,46 @@ describe('device model', () => {
     await telemoe.handle(view({ model: 'SM-A546E' }, { 'sec-gpc': '1' }));
     for (const model of ['', ' x', 'a'.repeat(41), 'bad\nname', '<b>', 7]) await telemoe.handle(view({ model }));
     expect(await kept()).toEqual(Array(7).fill(null));
+  });
+});
+
+describe('installed apps', () => {
+  const fromApp = (agent: string, session = 'session-1') =>
+    new Request('https://app.test/api/t', {
+      method: 'POST',
+      headers: { host: 'app.test', 'user-agent': agent },
+      body: JSON.stringify({ v: 1, session, context: {}, events: [{ name: 'view', location: '/' }] }),
+    });
+
+  it('keeps the version an app names itself with', async () => {
+    const telemoe = make({ allowApps: ['ShopApp'] });
+    for (const agent of ['ShopApp/1.4.2 (Android)', 'ShopApp/2.0.0+31', 'ShopApp (iOS)', 'ShopApp/beta (Android)', `ShopApp/${'1'.repeat(30)}`])
+      await telemoe.handle(fromApp(agent));
+    expect(await kept()).toEqual([{ version: '1.4.2' }, { version: '2.0.0+31' }, null, null, null]);
+  });
+
+  it('keeps no version for a page, whatever it calls itself', async () => {
+    await make({ allowApps: ['ShopApp'] }).handle(view({}, { 'user-agent': 'ShopApp/9.9 (Android)' }));
+    expect(await kept()).toEqual([null]);
+  });
+
+  it('counts visits by version, the same before and after roll-up', async () => {
+    const telemoe = make({ allowApps: ['ShopApp'] });
+    await telemoe.handle(fromApp('ShopApp/1.4 (Android)', 'session-a'));
+    await telemoe.handle(fromApp('ShopApp/1.4 (iOS)', 'session-b'));
+    await telemoe.handle(fromApp('ShopApp/1.5 (Android)', 'session-c'));
+    const read = async () => (await telemoe.summary({ from: '2026-12-20', to: '2026-12-22' })).top;
+    const before = await read();
+    expect(before.version).toEqual([{ value: '1.4', count: 2 }, { value: '1.5', count: 1 }]);
+    clock = new Date('2026-12-22T12:00:00Z');
+    await telemoe.maintain();
+    await db.query('delete from telemoe_events', []);
+    expect(await read()).toEqual(before);
+  });
+
+  it('reads the system of a macOS app', async () => {
+    await make({ allowApps: ['ShopApp'] }).handle(fromApp('ShopApp/1.0 (macOS)'));
+    expect((await db.all('telemoe_events'))[0]!.os).toBe('macOS');
   });
 });
 

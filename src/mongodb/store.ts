@@ -253,6 +253,7 @@ function pipeline({ app, timeZone, environment, from, after }: Range) {
                     byVisit('platform', platform),
                     byVisit('screen', '$props.screen'),
                     byVisit('model', '$props.model'),
+                    byVisit('version', '$props.version'),
                   ],
                 },
               },

@@ -96,6 +96,8 @@ is exact: scheme, host and port, no wildcard. A listed app posts the [protocol](
 such as `ShopApp/1.0 (Android 15)` and no `Origin`. Neither setting lets anyone read statistics, and neither is
 authentication: any script can send these headers, as it can already post to your own pages' endpoint.
 
+Flutter apps have a ready client, which does this for them: [clients/flutter](clients/flutter/README.md).
+
 ## Devices
 
 The statistics screen lists visits by **phones and computers** (iPhone, iPad, Android phone, Windows computer, Mac)
@@ -144,7 +146,8 @@ country; the device's model, only if you turn that on; a random session code; ti
 on page; and the events and properties you declare. There is no free-text property type.
 
 - A listed app is stored by its name in place of a browser name, with the system and device class read from its
-  User-Agent. The same fields are stored in either database.
+  User-Agent, and with the version that User-Agent gives (`ShopApp/1.4.2`). The same fields are stored in either
+  database.
 - No IP address or User-Agent string is stored. No cookie. The only thing kept on the visitor's device is their
   opt-out choice.
 - Counting visitors is off by default. When on, it stores a hash that changes daily, and uses it to treat page

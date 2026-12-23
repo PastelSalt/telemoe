@@ -11,7 +11,7 @@ const summary = (extra: Partial<Summary> = {}): Summary => ({
   top: {
     location: [{ value: '/<img src=x onerror=alert(1)>', count: 4 }],
     referrer: [], campaign: [], country: [{ value: 'JP', count: 2 }], device: [{ value: 'mobile', count: 3 }],
-    platform: [], screen: [], model: [], browser: [], os: [], language: [], hour: [{ value: '1:9', count: 4 }],
+    platform: [], screen: [], model: [], version: [], browser: [], os: [], language: [], hour: [{ value: '1:9', count: 4 }],
   },
   events: [{ name: 'video_play', count: 2, ms: 0, props: { video: [{ value: '=HYPERLINK(1)', count: 2 }] } }],
   activeNow: 1,
@@ -82,12 +82,13 @@ describe('<telemoe-dashboard>', () => {
       ),
       screen: [{ value: '390-429', count: 2 }],
       model: [{ value: 'SM-A546E', count: 1 }],
+      version: [{ value: '1.4.2', count: 1 }],
     },
   });
 
   it('names each kind of device plainly, in either language and in the CSV', async () => {
     const { text } = await show(() => Response.json(devices));
-    for (const part of ['iPhone', 'iPad', 'Android phone', 'Windows computer', 'Mac', 'Chromebook', '390-429 px', 'SM-A546E'])
+    for (const part of ['App versions', '1.4.2', 'iPhone', 'iPad', 'Android phone', 'Windows computer', 'Mac', 'Chromebook', '390-429 px', 'SM-A546E'])
       expect(text()).toContain(part);
     expect(text()).not.toContain('iOS:mobile');
     const japanese = await show(() => Response.json(devices), { lang: 'ja' });

@@ -23,7 +23,7 @@ export function osOf(ua: string, device?: string | null) {
   if (device && device !== 'desktop' && /Macintosh/.test(ua)) return 'iOS';
   if (/Android/.test(ua)) return 'Android';
   if (/Windows/.test(ua)) return 'Windows';
-  if (/Mac OS X/.test(ua)) return 'macOS';
+  if (/Mac OS X|\bmacOS\b/.test(ua)) return 'macOS';
   if (/CrOS/.test(ua)) return 'ChromeOS';
   if (/Linux/.test(ua)) return 'Linux';
   return 'Other';

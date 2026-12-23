@@ -39,6 +39,11 @@ the full endpoint address. For the owner's phone or desktop app without a web vi
 have the app `POST` the protocol (`node_modules/telemoe/spec/protocol.md`) as `text/plain` with the User-Agent
 `<name>/<version> (Android|iOS|Windows ...)`. List only the owner's own sites and apps.
 
+A **Flutter** app does not post by hand: follow `clients/flutter/README.md` in the TeleMoe repository. Add the
+package from the same commit as the server, the app's name to `allowApps`, `TeleMoe.start` in `main`, `follow`
+or `observer` for screens, and the internet permission to the Android manifest. Then check with `debug: true`
+that the reply is `ok:`, not `dropped:origin`.
+
 ## The event list
 
 ```json

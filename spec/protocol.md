@@ -19,7 +19,8 @@ A client sends one JSON body by `POST`. A server answers `204` with `X-Telemoe: 
   answers a preflight for `POST` with `content-type`. Sent as `text/plain`, no preflight is needed.
 - An installed app the server lists (`allowApps`): it sends neither `Origin` nor `Sec-Fetch-Site`, and its
   `User-Agent` is the listed name, or starts with the name and `/` or a space: `ShopApp/1.0 (Android 15)`. The name is
-  stored as the browser.
+  stored as the browser. A version written straight after the name and `/` (`1.0`, starting with a digit, up to 24
+characters) is stored with the app's views.
 
 Anything else is `dropped:origin`. `GET ?stats` is never shared with another origin.
 

@@ -121,7 +121,11 @@ on views only, since only views are counted by them.
 
 Views take no declared properties, so their `props` hold the screen width group and, where asked for, the device
 model: no database already in use had to change. The list of systems by kind of device ("iPhone", "Android
-phone") is counted from `os` and `device` together.
+phone") is counted from `os` and `device` together. A listed app's version, from its User-Agent, is kept there too.
+
+`clients/flutter` is the client for Flutter apps. It follows the browser SDK ("What a client counts" in the
+protocol), with the app's lifecycle in place of page visibility. It is held to the server by
+`spec/fixtures/flutter-app.json`, which its own test must reproduce, and by `scripts/app-server.mjs`.
 
 With visitor counting on, a batch takes the session code of the same visitor's latest visit of the last 30 minutes
 (a batch without a view keeps its own code if it has stored events, else takes the latest). The insert does this

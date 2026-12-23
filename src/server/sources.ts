@@ -35,3 +35,9 @@ export function appDevice(agent: string) {
   if (/iPad|Tablet/i.test(agent)) return 'tablet';
   return /Android|iPhone|\biOS\b/.test(agent) ? 'mobile' : 'desktop';
 }
+
+/** The version in a listed app's User-Agent: the "1.4.2" of "MyApp/1.4.2 (Android)". */
+export function appVersion(agent: string, app: string) {
+  if (!agent.startsWith(`${app}/`)) return null;
+  return /^[0-9][0-9A-Za-z.+_-]{0,23}(?= |$)/.exec(agent.slice(app.length + 1))?.[0] ?? null;
+}
