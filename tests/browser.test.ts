@@ -329,13 +329,17 @@ describe('what counts as seen', () => {
     delete (document as { prerendering?: boolean }).prerendering;
   });
 
-  it('sends nothing from an automated browser', () => {
+  it('tells the server once that a browser is automated, and nothing else about it', async () => {
     Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => true });
     const t = start();
-    t.view();
+    t.view('/a');
+    t.view('/b');
     t.track('tap');
     visibility('hidden');
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(await sent[0]!.text());
+    expect(body.events).toEqual([]);
+    expect(body.context).toEqual({ automated: true });
   });
 
   it('starts a new visit after half an hour away, not sooner', async () => {

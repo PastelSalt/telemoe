@@ -67,6 +67,10 @@ export type Store = {
    * rest come added up, with day "".
    */
   totals(app: string, from: string, after: string, through: string): Promise<Metric[]>;
+  /** adds one to the day's count of requests turned away for this reason */
+  countSkipped(app: string, day: string, reason: string): Promise<void>;
+  /** those counts from `from` to before `after`, added up by reason */
+  skipped(app: string, from: string, after: string): Promise<{ value: string; count: number }[]>;
   /** how many visits did something after `since` */
   activeSessions(app: string, environment: string, since: string): Promise<number>;
   /** whether a production event of a day before `before` is not yet in the daily totals */

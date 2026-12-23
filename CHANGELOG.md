@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The statistics screen lists what was not counted, and why: robots, automated browsers, other sites, the limit.
+  Automated browsers now tell the server they were there.
+- Browsers inside other apps are named "In-app browser" or "X app" instead of "Other".
+- "Visitors" is now "Daily visitors", which is what the number is.
+- The backup warning is gone from the statistics screen: there is no backup to set up.
+- Fixed: a property called `screen`, `device`, `country` or `language` had its values renamed on the screen.
 - Fixed: the statistics screen ignored `lang` or `endpoint` when the attribute was added after the screen was on the
   page.
 

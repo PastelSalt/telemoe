@@ -102,7 +102,10 @@ describe('parseBeacon', () => {
     });
     expect(out?.context).toEqual({
       device: null, width: null, model: null, language: 'ja-JP', referrer: 'example.com', campaign: 'x',
+      automated: false,
     });
+    expect(beacon([], { context: { automated: 'yes' } })?.context.automated).toBe(false);
+    expect(beacon([], { context: { automated: true } })?.context.automated).toBe(true);
   });
 });
 

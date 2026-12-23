@@ -28,7 +28,8 @@ await db.exec(`
     ('hour', '5:20', 0.9), ('hour', '6:21', 0.7), ('event', 'button_click', 0.2),
     ('prop', 'button_click.which=hello', 0.2), ('event', 'section_time', 1.5), ('event_ms', 'section_time', 61000),
     ('prop', 'section_time.section=home', 0.9), ('prop_ms', 'section_time.section=home', 43000),
-    ('prop', 'section_time.section=news', 0.6), ('prop_ms', 'section_time.section=news', 18000), ('_rolled', '', 0)
+    ('prop', 'section_time.section=news', 0.6), ('prop_ms', 'section_time.section=news', 18000), ('_dropped', 'bot', 0.3), ('_dropped', 'automated', 0.1),
+    ('_rolled', '', 0)
   ) as sample(metric, dimension, share)`);
 
 const telemoe = createTeleMoe({

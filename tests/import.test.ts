@@ -235,6 +235,14 @@ describe('applying', () => {
     expect(s.totals.views).toBe(4); // three old ones and TeleMoe's own
   });
 
+  test('a request turned away is not a day TeleMoe counted', async () => {
+    const own = telemoe({ now: () => new Date('2026-03-05T05:00:00Z') });
+    const robot = beacon([], { headers: { 'user-agent': 'Googlebot/2.1' } });
+    expect((await own.handle(robot)).headers.get('x-telemoe')).toBe('dropped:bot');
+    const report = await run();
+    expect(report.before).toBe('2026-03-10');
+  });
+
   test('the cut-off can be given', async () => {
     const report = await run({ before: '2026-03-02' });
     expect(report.days.map((d) => d.day)).toEqual(['2026-03-01']);

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeImportedDay } from '../src/postgres/store.js';
 import { createTeleMoe, type Config } from '../src/server/index.js';
 import { beacon, database, UA } from './db.js';
 
@@ -204,6 +205,64 @@ describe('visits across page loads', () => {
     await load(withVisitors(), 'third-load', '203.0.113.9', { 'sec-gpc': '1' });
     await load(withVisitors(), 'fourth-load', '203.0.113.9', { 'sec-gpc': '1' });
     expect(await sessions()).toEqual(['first-load', 'second-load', 'third-load', 'fourth-load']);
+  });
+});
+
+describe('requests that are not counted', () => {
+  const range = { from: '2026-12-22', to: '2026-12-22' };
+  const robot = () => view('/', { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
+  const reasons = async (telemoe: ReturnType<typeof make>) => (await telemoe.summary(range)).skipped;
+
+  it('counts them by reason and stores nothing else about them', async () => {
+    const telemoe = make({ exclude: (h) => h.has('x-admin') });
+    await telemoe.handle(robot());
+    await telemoe.handle(robot());
+    await telemoe.handle(view('/', { headers: { origin: 'https://other.test' } }));
+    await telemoe.handle(view('/', { headers: { 'x-admin': '1' } }));
+    expect(await outcome(telemoe, beacon([], { context: { automated: true } }))).toBe('dropped:automated');
+    expect(await reasons(telemoe)).toEqual([
+      { value: 'bot', count: 2 },
+      { value: 'automated', count: 1 },
+      { value: 'excluded', count: 1 },
+      { value: 'origin', count: 1 },
+    ]);
+    expect(await db.all('telemoe_events')).toHaveLength(0);
+    const kept = await db.all('telemoe_daily');
+    expect(kept.every((r) => r.metric === '_dropped')).toBe(true);
+    expect(JSON.stringify(kept)).not.toMatch(/Mozilla|other\.test/);
+  });
+
+  it('keeps the counts when the day is totalled, and counts nothing outside production', async () => {
+    const telemoe = make();
+    await telemoe.handle(view());
+    await telemoe.handle(robot());
+    await make({ environment: 'preview' }).handle(robot());
+    clock = new Date('2026-12-24T03:00:00Z');
+    await telemoe.maintain();
+    expect(await reasons(telemoe)).toEqual([{ value: 'bot', count: 1 }]);
+    expect((await telemoe.summary({ ...range, environment: 'preview' })).skipped).toEqual([]);
+  });
+
+  it('stops writing counts in a flood', async () => {
+    const telemoe = make();
+    for (let i = 0; i < 120; i++) await telemoe.handle(robot());
+    expect(await reasons(telemoe)).toEqual([{ value: 'bot', count: 100 }]);
+  });
+
+  it('keeps the counts when that day is imported again', async () => {
+    const telemoe = make();
+    await telemoe.handle(robot());
+    const totals = [{ metric: 'views', dimension: '', value: 4 }];
+    await writeImportedDay(db.query, { app: 'demo', day: '2026-12-22', timeZone: 'Asia/Tokyo', totals, rows: [] });
+    expect(await reasons(telemoe)).toEqual([{ value: 'bot', count: 1 }]);
+  });
+
+  it('still answers when the count cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = make({ query: async () => Promise.reject(new Error('down')) });
+    const response = await broken.handle(robot());
+    expect(response.status).toBe(204);
+    expect(response.headers.get('x-telemoe')).toBe('dropped:bot');
   });
 });
 

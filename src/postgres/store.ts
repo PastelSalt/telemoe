@@ -61,7 +61,8 @@ export async function writeImportedDay(query: Query, o: ImportedDay) {
        from jsonb_to_recordset($4::text::jsonb) as t(metric text, dimension text, value bigint)
        on conflict (app, day, metric, dimension) do update set value = excluded.value),
      gone_totals as (
-       delete from telemoe_daily where app = $1::text and day = $2::date and (metric, dimension) not in
+       delete from telemoe_daily where app = $1::text and day = $2::date and metric <> '_dropped'
+         and (metric, dimension) not in
          (select metric, dimension from jsonb_to_recordset($4::text::jsonb) as k(metric text, dimension text))),
      gone_events as (
        delete from telemoe_events where app = $1::text and session like 'old:%'
@@ -188,6 +189,22 @@ export function postgresStore(query: Query): Store {
           [app, from, after, through],
         ),
       );
+    },
+    async countSkipped(app, day, reason) {
+      await query(
+        `insert into telemoe_daily (app, day, metric, dimension, value)
+         values ($1::text, $2::date, '_dropped', $3::text, 1)
+         on conflict (app, day, metric, dimension) do update set value = telemoe_daily.value + 1`,
+        [app, day, reason],
+      );
+    },
+    async skipped(app, from, after) {
+      const rows = await query(
+        `select dimension as value, sum(value) as count from telemoe_daily
+         where app = $1::text and metric = '_dropped' and day >= $2::date and day < $3::date group by 1`,
+        [app, from, after],
+      );
+      return rows.map((r) => ({ value: r.value as string, count: Number(r.count) }));
     },
     async activeSessions(app, environment, since) {
       const [row] = await query(

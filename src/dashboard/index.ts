@@ -207,7 +207,6 @@ function define() {
 
     #body(s: Summary): Child[] {
       const warning = (key: string) => h('p', { class: 'warning', part: 'warning' }, this.#word(key));
-      const age = s.backupAt ? Date.now() - Date.parse(s.backupAt) : null;
       const t = s.totals;
       const years = s.retention.dailyYears;
       const was = this.#before?.totals;
@@ -224,8 +223,12 @@ function define() {
           delta === null ? null : h('small', {}, delta));
       const out = leftOut();
       const lists = LISTS.filter((d) => s.top[d].length).map((d) => this.#card(this.#word(d), this.#list(d, d, s.top[d])));
+      if (s.skipped.length) {
+        const rows = s.skipped.map(({ value, count }) => ({ value: this.#word(`skip_${value}`), count }));
+        const note = h('p', { class: 'muted' }, this.#word('skippedNote'));
+        lists.push(this.#card(this.#word('skipped'), this.#list('_skipped', '', rows), note));
+      }
       return [
-        age === null ? warning('noBackup') : age > 14 * 86_400_000 ? warning('oldBackup') : null,
         s.maintenanceOverdue ? warning('overdue') : null,
         h('div', { class: 'tiles' },
           t.visitors === null ? null
@@ -369,7 +372,8 @@ function define() {
         ...Object.entries(e.props).map(([prop, rows]) =>
           h('div', {},
             h('p', { class: 'muted' }, this.#labels[`prop.${prop}`] ?? prop),
-            this.#list(`${e.name}.${prop}`, prop, rows),
+            // the app's own words, whatever the property is called
+            this.#list(`${e.name}.${prop}`, '', rows),
           ),
         ),
       );

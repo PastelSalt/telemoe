@@ -20,6 +20,7 @@ const summary = (extra: Partial<Summary> = {}): Summary => ({
   timeZone: 'Asia/Tokyo',
   retention: { rawDays: 90, dailyYears: 5 },
   backupAt: null,
+  skipped: [],
   ...extra,
 });
 
@@ -71,7 +72,8 @@ describe('<telemoe-dashboard>', () => {
     expect(fetch.mock.calls[0]![0]).toBe('/api/t?stats&days=30');
     for (const part of ['Visits', '33%', '1m 5s', 'Japan', 'Mobile', 'video_play', 'Telemetry powered by TeleMoe'])
       expect(text()).toContain(part);
-    expect(text()).not.toContain('Visitors');
+    expect(text()).not.toContain('Daily visitors');
+    expect(text()).not.toContain('Not counted');
   });
 
   const devices = summary({
@@ -124,13 +126,33 @@ describe('<telemoe-dashboard>', () => {
     expect(root.querySelector('.readout')!.textContent).toBe('Highest: 2026-12: 2');
   });
 
-  it('warns about a missing or old backup and about overdue maintenance', async () => {
-    expect((await show(() => Response.json(summary()))).text()).toContain('No backup');
-    const old = await show(() => Response.json(summary({ backupAt: '2020-01-01T00:00:00Z', maintenanceOverdue: true })));
-    expect(old.text()).toContain('more than 14 days old');
-    expect(old.text()).toContain('Maintenance');
-    const fresh = await show(() => Response.json(summary({ backupAt: new Date().toISOString() })));
-    expect(fresh.text()).not.toMatch(/backup/i);
+  it('warns about overdue maintenance, and not about a backup nobody can set up', async () => {
+    const { text } = await show(() => Response.json(summary({ maintenanceOverdue: true })));
+    expect(text()).toContain('Maintenance is overdue');
+    expect(text()).not.toMatch(/backup/i);
+  });
+
+  it('shows what was not counted, by reason', async () => {
+    const skipped = [{ value: 'automated', count: 7 }, { value: 'excluded', count: 2 }];
+    const { text } = await show(() => Response.json(summary({ skipped })));
+    expect(text()).toContain('Not counted');
+    expect(text()).toContain('Automated browsers');
+    expect(toCsv(summary({ skipped }))).toContain('not counted,automated,count,7');
+  });
+
+  it('calls the visitor total what it is, a sum of each day’s visitors', async () => {
+    const totals = { views: 6, visits: 3, visitors: 3, bounces: 1, avgVisitMs: 65_000 };
+    const { text } = await show(() => Response.json(summary({ totals })));
+    expect(text()).toContain('Daily visitors');
+  });
+
+  it('shows a property’s values as they are, whatever the property is called', async () => {
+    const value = (v: string) => [{ value: v, count: 1 }];
+    const props = { screen: value('settings'), device: value('failed'), language: value('ja') };
+    const { root } = await show(() => Response.json(summary({ events: [{ name: 'e', count: 3, ms: 0, props }] })));
+    const rows = [...root.querySelectorAll('li span:first-of-type')].map((s) => s.textContent);
+    expect(rows).toEqual(expect.arrayContaining(['settings', 'failed', 'ja']));
+    expect(rows).not.toContain('settings px');
   });
 
   it('says when the viewer is not allowed, or loading fails', async () => {

@@ -8,6 +8,8 @@ export type Summary = {
   days: { day: string; views: number; visits: number; visitors: number | null }[];
   top: Record<(typeof DIMENSIONS)[number], Count[]>;
   events: { name: string; count: number; ms: number; props: Record<string, Count[]> }[];
+  /** requests turned away, by reason: robots, automated browsers, other sites, the limit */
+  skipped: Count[];
   activeNow: number;
   maintainedThrough: string | null;
   /** a day that ended more than a day ago is still not in the daily totals */
@@ -43,14 +45,17 @@ export async function readSummary(store: Store, o: SummaryInput): Promise<Summar
   const totalled = o.environment === 'production' && rolled !== null && rolled >= from;
   const rawFrom = totalled ? (o.days.find((d) => d > rolled) ?? o.dayAfter) : from;
   const range = { app: o.app, timeZone: o.timeZone, environment: o.environment, from: rawFrom, after: o.dayAfter };
-  const [daily, raw, activeNow, late] = await Promise.all([
+  const [daily, raw, activeNow, late, skipped] = await Promise.all([
     totalled ? store.totals(o.app, from, o.dayAfter, rolled) : [],
     rawFrom < o.dayAfter ? store.aggregate(range) : [],
     store.activeSessions(o.app, o.environment, o.activeSince),
     store.overdue(o.app, o.overdueBefore, o.timeZone, rolled),
+    // counted for the live app only
+    o.environment === 'production' ? store.skipped(o.app, from, o.dayAfter) : [],
   ]);
   return {
     ...shape([...daily, ...raw], o),
+    skipped: ranked(skipped.map((s) => [s.value, s.count])),
     activeNow,
     maintainedThrough: rolled,
     maintenanceOverdue: late,
@@ -59,6 +64,9 @@ export async function readSummary(store: Store, o: SummaryInput): Promise<Summar
     backupAt: null,
   };
 }
+
+const ranked = (entries: [string, number][]): Count[] =>
+  entries.map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 
 function shape(rows: Metric[], o: SummaryInput) {
   const sums = new Map<string, Map<string, number>>();
@@ -70,8 +78,6 @@ function shape(rows: Metric[], o: SummaryInput) {
     perDay.set(`${r.day} ${r.metric}`, r.value);
   }
   const total = (metric: string) => sums.get(metric)?.get('') ?? 0;
-  const ranked = (entries: [string, number][]): Count[] =>
-    entries.map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
   const top = Object.fromEntries(
     DIMENSIONS.map((d) => {
       const all = ranked([...(sums.get(d) ?? [])]);

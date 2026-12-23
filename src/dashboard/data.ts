@@ -62,6 +62,7 @@ export function toCsv(s: Summary) {
       const name = dimension === 'platform' ? platformName(value, (key) => en[key as keyof typeof en]) : value;
       rows.push([dimension, name, 'count', count]);
     }
+  for (const { value, count } of s.skipped) rows.push(['not counted', value, 'count', count]);
   for (const e of s.events) {
     rows.push(['event', e.name, 'count', e.count]);
     for (const [prop, list] of Object.entries(e.props))

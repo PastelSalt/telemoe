@@ -1,6 +1,7 @@
 // TeleMoe browser SDK. Keeps nothing on the device except the opt-out choice.
 const OPT_OUT = 'telemoe:optout';
 const WAIT_MS = 4000;
+const SDK = 'browser/0.1.0';
 const MAX_BATCH = 25;
 /** Back after this long away, the next view starts a new visit. */
 const AWAY_MS = 30 * 60_000;
@@ -89,14 +90,7 @@ export function init(options: Options): Tracker {
     );
   }
 
-  function flush() {
-    clearTimeout(timer);
-    timer = undefined;
-    if (!shown || !queue.length) return;
-    const sentAt = now();
-    const events = queue.map(({ at, ...e }) => ({ ...e, ago_ms: sentAt - at }));
-    queue = [];
-    const body = JSON.stringify({ v: 1, sdk: 'browser/0.1.0', session, context, events });
+  function send(body: string) {
     if (debug) console.debug('telemoe', body);
     try {
       const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
@@ -105,6 +99,24 @@ export function init(options: Options): Tracker {
     } catch (error) {
       if (debug) console.debug('telemoe', error);
     }
+  }
+
+  /** An automated browser is not a visitor: the server hears of it once, so that it can say how many there were. */
+  let told = false;
+  function admit() {
+    if (told) return;
+    told = true;
+    send(JSON.stringify({ v: 1, sdk: SDK, session, context: { automated: true }, events: [] }));
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!shown || !queue.length) return;
+    const sentAt = now();
+    const events = queue.map(({ at, ...e }) => ({ ...e, ago_ms: sentAt - at }));
+    queue = [];
+    send(JSON.stringify({ v: 1, sdk: SDK, session, context, events }));
   }
 
   function push(event: Omit<Queued, 'at'>) {
@@ -162,6 +174,7 @@ export function init(options: Options): Tracker {
 
   function view(next?: string) {
     if (optedOut) return;
+    if (robot) return admit();
     // with auto, the app's own view() for the page just counted adds nothing
     if (auto && !away && path === window.location.pathname && (next ?? here()) === page) return;
     path = window.location.pathname;

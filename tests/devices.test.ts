@@ -1,7 +1,7 @@
 // What is kept about the device: its kind and system together, the width of its page, and (only when the owner asks)
 // its model.
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { screenOf } from '../src/server/classify.js';
+import { browserOf, screenOf } from '../src/server/classify.js';
 import { createTeleMoe, type Config } from '../src/server/index.js';
 import { beacon, database, UA } from './db.js';
 
@@ -23,6 +23,26 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.reset();
   clock = new Date('2026-12-20T12:00:00Z');
+});
+
+describe('browsers inside other apps', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  const android =
+    'Mozilla/5.0 (Linux; Android 14; SM-A546E; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36';
+
+  it('names them as that, and the app where it says so', () => {
+    expect(browserOf(iphone)).toBe('In-app browser');
+    expect(browserOf(android)).toBe('In-app browser');
+    expect(browserOf(`${iphone} Twitter for iPhone/11.2`)).toBe('X app');
+    expect(browserOf(`${iphone} Instagram 350.0`)).toBe('Instagram app');
+  });
+
+  it('leaves real browsers as they were', () => {
+    expect(browserOf(`${iphone} Safari/604.1`)).toBe('Safari');
+    expect(browserOf(iphone.replace('Mobile/15E148', 'CriOS/130.0 Mobile/15E148 Safari/604.1'))).toBe('Chrome');
+    expect(browserOf(android.replace('; wv', ''))).toBe('Chrome');
+    expect(browserOf('something else entirely')).toBe('Other');
+  });
 });
 
 describe('screen width', () => {

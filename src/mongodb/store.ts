@@ -177,6 +177,23 @@ export function mongoStore(source: Source): MongoStore {
     return groups.map((g: any) => ({ ...g._id, value: Number(g.value) }));
   }
 
+  async function countSkipped(app: string, day: string, reason: string): Promise<void> {
+    await migrate();
+    const daily = await collection(DAILY);
+    await daily.updateOne({ app, day, metric: '_dropped', dimension: reason }, { $inc: { value: 1 } }, { upsert: true });
+  }
+
+  async function skipped(app: string, from: string, after: string): Promise<{ value: string; count: number }[]> {
+    const daily = await collection(DAILY);
+    const groups = await daily
+      .aggregate([
+        { $match: { app, metric: '_dropped', day: { $gte: from, $lt: after } } },
+        { $group: { _id: '$dimension', count: { $sum: '$value' } } },
+      ])
+      .toArray();
+    return groups.map((g: any) => ({ value: g._id, count: Number(g.count) }));
+  }
+
   async function activeSessions(app: string, environment: string, since: string): Promise<number> {
     const events = await collection(EVENTS);
     const [found] = await events
@@ -200,7 +217,10 @@ export function mongoStore(source: Source): MongoStore {
     return !!found;
   }
 
-  return { migrate, insertEvents, daySalt, lastRolledDay, maintain, aggregate, totals, activeSessions, overdue };
+  return {
+    migrate, insertEvents, daySalt, lastRolledDay, maintain, aggregate, totals, countSkipped, skipped, activeSessions,
+    overdue,
+  };
 }
 
 /** Midnight UTC, `days` from a day: no time zone is as much as a whole day from it. */

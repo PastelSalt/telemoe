@@ -332,6 +332,8 @@ on page; and the events and properties you declare. There is no free-text proper
   local copy never does, so an app that runs only there keeps its rows.
 - Imported history follows the same retention. Its old visit and visitor codes are replaced with new ones.
 - DNT and Global Privacy Control switch off the visitor hash, or all recording with `privacySignals: 'drop'`.
+- For a request that is turned away, only a number is kept: how many that day, and why (robot, automated browser,
+  left out by the app, other site, unreadable, privacy signal, over the limit). Production only.
 
 Say this, with your own settings, in your app's privacy page. TeleMoe does not make an app compliant with any law
 by itself.
@@ -342,8 +344,10 @@ by itself.
 - **A view** is counted when the page is first seen (a background tab or prerendered page sends nothing until then),
   and again when it comes back from the back/forward cache.
 - **A visit** is one session with a view. With visitor counting off, every full page load starts one, so a site of
-  separate HTML pages shows more visits than one that changes pages in the browser.
-- Automated browsers and self-declared robots are left out.
+  separate HTML pages shows more visits, and more bounces, than one that changes pages in the browser.
+- **Daily visitors** are each day's visitors added up, so one person on three days counts three times.
+- Automated browsers and self-declared robots are left out. The screen's **Not counted** list says how many requests
+  were turned away, and why. A visitor whose browser blocks the statistics is not seen at all.
 
 The reasons and sources are in [docs/RESEARCH.md](docs/RESEARCH.md).
 

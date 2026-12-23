@@ -1,0 +1,13 @@
+{
+  "description": "A browser that says it is automated is counted as not counted, and nothing about it is stored.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "UTC" },
+  "now": "2026-12-22T03:00:00.000Z",
+  "maintainAt": "2026-12-24T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": { "origin": "https://app.test", "user-agent": "Mozilla/5.0 (Windows NT 10.0) Firefox/133.0" },
+    "body": { "v": 1, "session": "fixture-session", "context": { "automated": true }, "events": [] }
+  },
+  "expect": { "outcome": "dropped:automated", "rows": [], "daily": ["_dropped automated 1"] }
+}

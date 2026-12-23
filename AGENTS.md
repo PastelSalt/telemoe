@@ -116,6 +116,6 @@ State, with the app's own settings: page addresses without their query; referrin
 browser, system, the range the screen's width falls in, language and country; the device model only if
 `deviceModels` is on; a random code per visit; time on page; the declared events; and, only if
 `visitors` is on, a daily-changing code made from the address and browser, which also joins page loads less than 30
-minutes apart into one visit. No IP
+minutes apart into one visit; for requests that were turned away, how many and why. No IP
 address, no User-Agent string, no cookie. Individual events are kept 90 days and daily totals 5 years. Visitors can
 be offered an opt-out with `optOut()`. Do not claim this makes the app compliant with any law.

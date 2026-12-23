@@ -58,6 +58,10 @@ const TAGS = new Map([script, dashboard, NOOP_SCRIPT].map((body) => [body, tagOf
 const VISIT_MS = 30 * 60_000;
 const PER_ADDRESS = 200;
 const PER_INSTANCE = 2000;
+/** the refusals worth a count; "disabled" and "empty" say nothing about who was missed */
+const SKIPPED = new Set(['bot', 'automated', 'excluded', 'origin', 'body', 'signal', 'limit']);
+/** counts written per instance in five minutes, so that a flood cannot write without end */
+const SKIP_WRITES = 100;
 /** an event may be this late, so a day is rolled up only this long after it ends */
 const GRACE_MS = 15 * 60_000;
 
@@ -85,6 +89,7 @@ export function createTeleMoe(config: Config) {
   if (!(rawDays >= 1 && dailyYears >= 1)) throw new Error('TeleMoe: retention must be at least 1');
 
   const limit = rateLimiter();
+  const skipLimit = rateLimiter();
   let warnedUntil = 0;
   const limitKey = randomBytes(32);
   let salt: { day: string; value: string } | null = null;
@@ -110,6 +115,7 @@ export function createTeleMoe(config: Config) {
     if (text === null) return 'dropped:body';
     const beacon = parseBeacon(safeJson(text), catalogue);
     if (!beacon) return 'dropped:body';
+    if (beacon.context.automated) return 'dropped:automated';
     const signal = headers.get('dnt') === '1' || headers.get('sec-gpc') === '1';
     if (signal && privacySignals === 'drop') return 'dropped:signal';
 
@@ -179,6 +185,20 @@ export function createTeleMoe(config: Config) {
       : null;
     await store.insertEvents(rows, visit);
     return `ok:${rows.length}`;
+  }
+
+  /** How many requests were turned away each day, and why. Nothing else about them is kept. */
+  async function countSkipped(outcome: string) {
+    const reason = outcome.slice('dropped:'.length);
+    // the daily totals hold the live app only
+    if (environment !== 'production' || !SKIPPED.has(reason)) return;
+    const at = now();
+    if (!skipLimit('all', 1, SKIP_WRITES, at.getTime())) return;
+    try {
+      await store.countSkipped(app, localDay(at), reason);
+    } catch (error) {
+      console.error('TeleMoe could not count a refused request:', (error as Error).message);
+    }
   }
 
   async function maintain() {
@@ -268,6 +288,7 @@ export function createTeleMoe(config: Config) {
         outcome = 'dropped:error';
       }
       if (outcome.startsWith('ok:')) await maintainWhenDue();
+      else await countSkipped(outcome);
       const headers = { 'x-telemoe': outcome, 'cache-control': 'no-store', ...shared(request.headers) };
       return new Response(null, { status: 204, headers });
     }

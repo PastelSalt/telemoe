@@ -108,7 +108,7 @@ telemoe.summary({ from, to })       // local days, inclusive; production unless 
 One path serves everything:
 
 - **`POST`** ingests. It always answers `204` and states the outcome in `X-Telemoe`: `ok:<n>` or
-  `dropped:<disabled|bot|excluded|origin|body|empty|limit|signal|error>`.
+  `dropped:<disabled|bot|excluded|origin|body|automated|empty|limit|signal|error>`.
 - **`GET`** returns the browser SDK, so a site with no build step imports it from its own origin and always gets
   the matching version. With `enabled: false` it returns a script that does nothing.
 - **`GET ?dashboard`** returns the dashboard script. **`GET ?stats`** returns the summary as JSON, only when
@@ -116,7 +116,8 @@ One path serves everything:
 
 Ingest order: enabled, bot User-Agent, `exclude`, sender (a listed app, a listed origin, or same origin by `Origin`,
 else `Sec-Fetch-Site`, else `Referer`; none means refuse), size, parse, privacy signal, rate limit, catalogue, insert. An invalid event is dropped; the
-valid ones in the same batch are kept. Referrer, campaign, device, browser, system, language and country are stored
+valid ones in the same batch are kept. A request turned away adds one to the day's count for its reason, in production
+only and at most 100 writes per instance in five minutes. Referrer, campaign, device, browser, system, language and country are stored
 on views only, since only views are counted by them.
 
 Views take no declared properties, so their `props` hold the screen width group and, where asked for, the device
@@ -155,8 +156,8 @@ t.optOut(); t.optIn(); t.isOptedOut();
 - The session ID is random and held in memory. The only storage is the opt-out flag, `telemoe:optout`.
 - Time the page is visible and focused is measured automatically and sent as `engagement` when the view ends or the
   page hides.
-- Nothing is sent before the page is first shown, or from an automated browser. A back/forward cache restore is a new
-  view. A view after 30 minutes away starts a new session.
+- Nothing is sent before the page is first shown. An automated browser says only that it is one, once. A back/forward
+  cache restore is a new view. A view after 30 minutes away starts a new session.
 - Device is `desktop` unless the main pointer is coarse; then `mobile` when the screen's shorter side is under 600
   CSS pixels, else `tablet`.
 - A view is sent at once. Other events wait up to 4 seconds, or until 25 are queued, or the page hides.
@@ -178,7 +179,8 @@ t.optOut(); t.optIn(); t.isOptedOut();
 - Each total shows its change against the same number of days just before, except for today, which is unfinished,
   and when that period has no data. The hours name their time zone.
 - Charts are plain HTML and CSS with a table behind them. CSV export, with spreadsheet formulas neutralised.
-- Warnings at the top: no backup, stale backup, maintenance not run.
+- A warning at the top when maintenance has not run.
+- What was not counted, by reason.
 
 ## Protocol version 1
 
@@ -260,8 +262,8 @@ Importing old statistics is PostgreSQL only.
 
 ## Backup
 
-**Off by default, and TeleMoe keeps saying so** until it is on: the agent must ask during setup, `check` warns, and
-the dashboard shows a notice.
+**Not built.** The agent asks during setup and `check` warns. The statistics screen says nothing about it: a warning
+nobody can act on is soon ignored.
 
 `npx telemoe backup` sets up a weekly encrypted dump of TeleMoe's tables, without the salts. It creates the key
 pair, puts the public key in the project and shows the private key once for the owner to store. A successful run
@@ -279,6 +281,7 @@ backup older than 14 days counts as missing. It does not back up the rest of the
   activeNow: 3,
   maintainedThrough: '2026-12-21',         // null: maintenance has never run
   maintenanceOverdue: false,
+  skipped: [{ value: 'bot', count: 2 }],   // requests turned away, by reason
   retention: { rawDays: 90, dailyYears: 5 },
   backupAt: null
 }
@@ -334,7 +337,7 @@ Each step ends in something that works.
 8. A failing endpoint or database never throws into the page.
 9. `summary()` totals match before and after roll-up and pruning.
 10. Without `authorize`, no statistics are readable.
-11. With backup off or stale, the dashboard and `check` both say so.
+11. With backup off, `check` says so.
 12. Import: daily views, visits and visitors equal the old system's for every day.
 13. An agent following `AGENTS.md` on a fresh sample project gets a passing `check` without the owner editing files.
 14. Pilot: 14 days beside the old counter, page views within 5% or the difference explained.

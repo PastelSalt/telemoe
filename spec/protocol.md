@@ -33,6 +33,7 @@ Anything else is `dropped:origin`. `GET ?stats` is never shared with another ori
 | `context.width` | The page's width in CSS pixels. A server stores only the group it falls in: `<360`, `360-389`, `390-429`, `430-599`, `600-1023`, `1024-1439`, `1440+`. |
 | `context.model` | The device's model, up to 40 of `A-Z a-z 0-9 space . _ + ( ) / , -`. Stored only where the app set `deviceModels`, and not with DNT or GPC. |
 | `context.referrer` | Host name only. |
+| `context.automated` | `true`: a program is driving the browser. Nothing is stored; the server answers `dropped:automated`. |
 | `context.campaign` | `source`, `medium`, `name`: up to 60 of `A-Z a-z 0-9 _ . -`. Ignored without `source`. |
 | `events[].name` | `view`, `engagement`, or a name in the app's catalogue (`catalogue.schema.json`). |
 | `events[].location` | A path or screen name starting with `/`. Query and fragment are removed; identifier segments (numbers, UUIDs, long hexadecimal, tokens, long random codes) become `:id`. Longer than 1024 characters as sent is dropped. |
@@ -48,7 +49,13 @@ Limits: 16 KB body, 25 events, 8 properties, 64-character values, 128-character 
 - A page restored from the back/forward cache is a new `view`.
 - `engagement` measures time the page was both visible and focused. Focus inside an embedded frame counts.
 - A `view` more than 30 minutes after the page was last visible starts a new `session`, without referrer or campaign.
-- An automated browser sends nothing.
+- An automated browser sends one body per page load, with `context.automated` and no events, so that the server can
+  say how many there were.
+
+## What a server counts of what it turns away
+
+In production only, one number per day and reason: `bot`, `automated`, `excluded`, `origin`, `body`, `signal`,
+`limit`. It is the daily total `_dropped`, and nothing else about the request is kept.
 
 Unknown fields are ignored and never stored. A change that alters meaning needs `"v": 2`.
 

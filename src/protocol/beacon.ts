@@ -19,6 +19,8 @@ export type BeaconContext = {
   language: string | null;
   referrer: string | null;
   campaign: string | null;
+  /** the browser says a program is driving it */
+  automated: boolean;
 };
 export type Beacon = { session: string; context: BeaconContext; events: BeaconEvent[] };
 
@@ -42,6 +44,7 @@ function parseContext(input: unknown): BeaconContext {
     language: matching(c.locale, /^[a-z]{2,3}(-[A-Za-z0-9]{2,4})?$/),
     referrer: matching(referrer, /^[a-z0-9.-]{1,100}$/),
     campaign: source ? [source, medium, name].join('|').replace(/\|+$/, '') : null,
+    automated: c.automated === true,
   };
 }
 

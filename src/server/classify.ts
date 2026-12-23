@@ -7,12 +7,17 @@ export function browserOf(ua: string) {
   if (/\bLine\//i.test(ua)) return 'LINE app';
   if (/Instagram/i.test(ua)) return 'Instagram app';
   if (/FBAN|FBAV/.test(ua)) return 'Facebook app';
+  if (/Twitter/i.test(ua)) return 'X app';
+  // Android marks the web view inside an app
+  if (/;\s*wv\)/.test(ua)) return 'In-app browser';
   if (/Edg(e|A|iOS)?\//.test(ua)) return 'Edge';
   if (/OPR\/|Opera/.test(ua)) return 'Opera';
   if (/SamsungBrowser/.test(ua)) return 'Samsung Internet';
   if (/Firefox\/|FxiOS/.test(ua)) return 'Firefox';
   if (/CriOS|Chrome\//.test(ua)) return 'Chrome';
   if (/Safari\//.test(ua)) return 'Safari';
+  // Apple's web view inside an app (or a site saved to the home screen) leaves "Safari" out
+  if (/(iPhone|iPad|iPod|Macintosh).*AppleWebKit/.test(ua)) return 'In-app browser';
   return 'Other';
 }
 
