@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/PastelSalt/telemoe/security/policy
+    about: Please do not report security problems in a public issue.

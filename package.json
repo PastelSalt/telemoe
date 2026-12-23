@@ -1,9 +1,31 @@
 {
   "name": "telemoe",
   "version": "0.1.0",
-  "description": "Privacy-first telemetry that runs inside your own app.",
+  "description": "Privacy-first, self-hosted analytics inside your own app: cookieless page views, events and a dashboard in your PostgreSQL or MongoDB.",
+  "keywords": [
+    "analytics",
+    "web-analytics",
+    "telemetry",
+    "privacy",
+    "self-hosted",
+    "cookieless",
+    "dashboard",
+    "postgresql",
+    "mongodb",
+    "nextjs",
+    "astro",
+    "express",
+    "vercel",
+    "flutter"
+  ],
   "license": "MIT",
   "author": "Moeko Works",
+  "homepage": "https://github.com/PastelSalt/telemoe#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PastelSalt/telemoe.git"
+  },
+  "bugs": "https://github.com/PastelSalt/telemoe/issues",
   "type": "module",
   "engines": {
     "node": ">=22"

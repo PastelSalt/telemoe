@@ -22,6 +22,7 @@ await db.exec(`
     ('platform', 'iOS:mobile', 0.4), ('platform', 'Android:mobile', 0.3), ('platform', 'Windows:desktop', 0.2),
     ('platform', 'macOS:desktop', 0.1), ('screen', '390-429', 0.5), ('screen', '360-389', 0.2), ('screen', '1440+', 0.3),
     ('model', 'SM-A546E', 0.15), ('model', 'Pixel 8', 0.05),
+    ('version', '1.4.2', 0.2), ('version', '1.3.0', 0.05),
     ('browser', 'Chrome', 0.6), ('browser', 'Safari', 0.3), ('os', 'Android', 0.5), ('os', 'iOS', 0.3),
     ('language', 'ja', 0.6), ('language', 'en', 0.4), ('hour', '1:9', 0.2), ('hour', '3:12', 0.5),
     ('hour', '5:20', 0.9), ('hour', '6:21', 0.7), ('event', 'button_click', 0.2),

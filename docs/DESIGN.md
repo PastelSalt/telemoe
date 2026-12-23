@@ -1,7 +1,7 @@
 # TeleMoe v0.1 design
 
-Status: **approved** 2026-12-22. Build steps 1 (collect), 2 (see) and 3 (set up) are written, and the importer of step 4. No site has moved yet; steps 5 and 6 are not written. This file is meant to be
-public with the code.
+Status: **approved** 2026-12-22. Build steps 1 (collect), 2 (see), 3 (set up), 4 (the importer) and 6 (the sites moved) are
+done; step 5, backup, is not built. This file is meant to be public with the code.
 
 ## Intent
 
@@ -13,7 +13,7 @@ statistics page in the app's own look.
 can do alone; five years of trend; the existing Moeko Works sites moved over with their history; strict per-app
 event lists; privacy defaults that hold without configuration.
 
-**Not goals in v0.1:** standalone collector, one dashboard for several apps, PHP, Flutter or native SDKs, error or
+**Not goals in v0.1:** standalone collector, one dashboard for several apps, PHP or native SDKs (a Flutter client was added later), error or
 performance monitoring, offline queue, databases other than those two.
 
 **Failure, even if it works:** setup needs the owner to remember a manual step; something stops working and nobody

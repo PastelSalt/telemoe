@@ -1,6 +1,8 @@
 name: telemoe
 description: Sends a Flutter app's visits and events to its own TeleMoe server.
 version: 0.1.0
+repository: https://github.com/PastelSalt/telemoe
+issue_tracker: https://github.com/PastelSalt/telemoe/issues
 publish_to: none
 
 environment:

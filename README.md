@@ -1,22 +1,64 @@
 # TeleMoe
 
-Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL or MongoDB database, no
-third-party service. A Moeko Works project.
+**Privacy-first, self-hosted analytics that lives inside your own app.** Page views, events and a statistics screen,
+stored in your own PostgreSQL or MongoDB. No third-party service, no extra server, no cookies.
 
-**Status:** early. Collecting, summarising, the statistics screen, the setup commands and importing from the older
-Moeko Works tracker work. Backups are not built ([design](docs/DESIGN.md)). Not published to npm; install it from
-GitHub with `npm install github:PastelSalt/telemoe`.
+[![CI](https://github.com/PastelSalt/telemoe/actions/workflows/ci.yml/badge.svg)](https://github.com/PastelSalt/telemoe/actions/workflows/ci.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+![Node 22+](https://img.shields.io/badge/node-22%2B-brightgreen.svg)
+![No runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)
+
+[Quick start](#quick-start) · [With a coding agent](#set-up-with-a-coding-agent) · [Flutter](clients/flutter/README.md) ·
+[What is stored](#what-is-stored) · [Is it for you?](#is-telemoe-for-you)
+
+![The TeleMoe statistics screen: visits, page views, bounce rate, pages, referrers, countries, phones and computers,
+screen widths, device models and app versions](docs/images/dashboard.png)
+
+<sub>The statistics screen with made-up sample data. It takes your page's font and text colour.</sub>
+
+## Why TeleMoe
+
+- **Your data stays yours.** Events go to a route in your app and into your database. No account, no API key.
+- **Nothing extra to run.** It is a package in the app you already deploy, not a second service.
+- **Private by default.** No cookie. No IP address or User-Agent string stored. Only the events you declare.
+- **Small.** The browser script is under 2 KB gzipped. The Node package has no runtime dependencies.
+- **Statistics screen included.** One web component, light or dark, English and Japanese, CSV download.
+- **Fits your stack.** Next.js, Astro, Express or Vercel Functions; PostgreSQL (Neon and others) or MongoDB.
+- **Websites and apps.** Pages use the browser SDK; Flutter apps use the [Flutter client](clients/flutter/README.md).
+- **Made for coding agents.** [AGENTS.md](AGENTS.md) tells yours how to set it up, and what to ask you first.
+
+## Quick start
+
+Your app needs a backend and a PostgreSQL or MongoDB database. In its folder:
+
+```sh
+npm install github:PastelSalt/telemoe   # not on the npm registry yet, so install from GitHub
+npx telemoe init                        # writes the configuration, endpoint and statistics page
+npx telemoe migrate                     # names the database; creates tables or indexes when run again with --yes
+npx telemoe check --url http://localhost:3000/api/t    # with your app running
+```
+
+`init` knows Astro, Next.js, Express and Vercel, and prints what is left for you: connect your sign-in to the
+statistics, and start the browser SDK on your pages. It never overwrites a file.
+
+Just looking? Run the demo, with made-up data and an in-memory database:
+
+```sh
+git clone https://github.com/PastelSalt/telemoe.git
+cd telemoe
+npm install
+npm run demo   # then open http://localhost:4180
+```
 
 ## Set up with a coding agent
 
-Tell the agent to add TeleMoe and to follow [AGENTS.md](AGENTS.md). In the app's folder it runs:
+Paste this to your agent, in your app's folder:
 
 ```
-npx telemoe init        # writes the configuration, endpoint and statistics page for Astro, Next, Express or Vercel
-npx telemoe migrate     # names the database; creates the tables or indexes when run again with --yes
-npx telemoe check --url http://localhost:3000/api/t
-npx telemoe import      # optional, PostgreSQL: old statistics, compared day by day first; copied with --yes
+Add TeleMoe (https://github.com/PastelSalt/telemoe) to this app. Follow its AGENTS.md.
 ```
+
+It installs the package, writes the files, asks before it touches your database and checks that events arrive.
 
 ## Use by hand
 
@@ -178,14 +220,47 @@ by itself.
 
 The reasons and sources are in [docs/RESEARCH.md](docs/RESEARCH.md).
 
+## Is TeleMoe for you?
+
+**A good fit** if your app has a backend and you want visit statistics that you own, per app, without running or
+paying for another service.
+
+**Not yet**, if you need:
+
+- counting for a static site with no backend of its own (TeleMoe needs somewhere to run);
+- one screen across many sites (each app has its own);
+- funnels, session replay, error or performance monitoring;
+- a database other than PostgreSQL or MongoDB, or a backend that is not Node;
+- built-in backups (your database's own are what protects the statistics).
+
+If you would rather run one analytics server for many sites, look at [Umami](https://github.com/umami-software/umami)
+or [Plausible](https://github.com/plausible/analytics).
+
+**Status:** early (0.1). It runs on the author's own sites. Read [the design](docs/DESIGN.md) for what is and is not
+built.
+
+## Documentation
+
+| File | For |
+|---|---|
+| [AGENTS.md](AGENTS.md) | setting it up, step by step (written for coding agents, readable by people) |
+| [clients/flutter](clients/flutter/README.md) | Flutter apps |
+| [spec/protocol.md](spec/protocol.md) | writing your own client |
+| [docs/DESIGN.md](docs/DESIGN.md) | how it works and why |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | how other analytics tools do it, with sources |
+| [SECURITY.md](SECURITY.md) | reporting a vulnerability, and notes for apps |
+
 ## Develop
 
-```
+```sh
 npm install
 npm test
 npm run typecheck
 npm run demo
 ```
+
+Bug reports and ideas are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). If TeleMoe is useful to you, a star helps
+others find it.
 
 ## Licence
 
