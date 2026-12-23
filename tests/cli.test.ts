@@ -59,6 +59,39 @@ describe('detect', () => {
   });
 });
 
+describe('MongoDB apps', () => {
+  const express = (dependencies: object) => project({ name: 'api', type: 'module', dependencies: { express: '5', ...dependencies } });
+
+  test('are told apart, and SQL wins where an app has both', () => {
+    expect(detect(express({ mongoose: '9' })).driver).toBe('mongoose');
+    expect(detect(express({ mongodb: '7' })).driver).toBe('mongodb');
+    expect(detect(express({ mongoose: '9', pg: '8' })).driver).toBe('pg');
+  });
+
+  test('get a MongoDB configuration and no SQL file', () => {
+    const root = express({ mongoose: '9' });
+    const result = init(root, { timeZone: 'UTC' });
+    expect(result.written.sort()).toEqual(['lib/telemoe.js', 'telemoe.catalogue.json']);
+    const module = read(root, 'lib/telemoe.js');
+    expect(module).toContain("import { mongoStore } from 'telemoe/mongodb'");
+    expect(module).toContain('mongoose.connection.db');
+    expect(module).not.toContain('DATABASE_URL');
+    expect(result.next.join('\n')).toContain('indexes');
+    expect(result.next.join('\n')).not.toContain('npm install');
+  });
+
+  test('that use the driver itself get a client made from MONGODB_URI', () => {
+    const root = express({ mongodb: '7' });
+    init(root, { timeZone: 'UTC' });
+    expect(read(root, 'lib/telemoe.js')).toContain('new MongoClient(process.env.MONGODB_URI');
+  });
+
+  test('are named without their password, on one host or several', () => {
+    expect(hostOf('mongodb+srv://user:secret@cluster0.example.net/app?retryWrites=true')).toBe('cluster0.example.net/app');
+    expect(hostOf('mongodb://user:secret@a.test:27017,b.test:27017/app?replicaSet=x')).toBe('a.test:27017,b.test:27017/app');
+  });
+});
+
 describe('init', () => {
   test('writes the catalogue, endpoint, statistics page and tables for plain Vercel functions', () => {
     const root = hanon();

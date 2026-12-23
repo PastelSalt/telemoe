@@ -147,6 +147,53 @@ describe('browser SDK', () => {
     vi.unstubAllGlobals();
   });
 
+  const hint = (model: () => Promise<{ model?: string }>) => {
+    const getHighEntropyValues = vi.fn(model);
+    Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { getHighEntropyValues } });
+    return getHighEntropyValues;
+  };
+  const contexts = async () => (await bodies()).map((b) => b.context);
+
+  it('says how wide the page is', async () => {
+    vi.stubGlobal('innerWidth', 393);
+    start().view();
+    expect((await contexts())[0].width).toBe(393);
+    vi.unstubAllGlobals();
+  });
+
+  it('never asks for the device model on its own', async () => {
+    const asked = hint(async () => ({ model: 'Pixel 8' }));
+    start().view();
+    expect(asked).not.toHaveBeenCalled();
+    expect((await contexts())[0].model).toBeUndefined();
+  });
+
+  it('holds the first view until the model is known, when asked to send it', async () => {
+    hint(async () => ({ model: 'Pixel 8' }));
+    start({ deviceModels: true }).view();
+    expect(sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await contexts())[0].model).toBe('Pixel 8');
+    expect((await events()).map((e) => e.name)).toEqual(['view']);
+  });
+
+  it('loses no view when the page is left before the model is known', async () => {
+    hint(() => new Promise(() => {}));
+    start({ deviceModels: true }).view();
+    visibility('hidden');
+    expect((await events()).map((e) => e.name)).toContain('view');
+  });
+
+  it('sends at once where the browser cannot tell the model', async () => {
+    Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: undefined });
+    start({ deviceModels: true }).view();
+    expect(sent).toHaveLength(1);
+    hint(() => Promise.reject(new Error('not allowed')));
+    start({ deviceModels: true }).view();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(2);
+  });
+
   it('is at most 3 KB gzipped once built', () => {
     const file = 'dist/browser.min.js'; // a path: happy-dom replaces URL
     expect(existsSync(file)).toBe(true);

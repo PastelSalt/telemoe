@@ -1,0 +1,29 @@
+{
+  "description": "With device models turned on, a view keeps the group its page width falls in and the model. Only the view does.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "Asia/Tokyo", "deviceModels": true },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://app.test/api/t",
+    "headers": {
+      "origin": "https://app.test",
+      "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+    },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "context": { "device": "mobile", "width": 412, "model": "SM-A546E" },
+      "events": [
+        { "name": "view", "location": "/", "ago_ms": 1000 },
+        { "name": "engagement", "location": "/", "ago_ms": 0, "ms": 500 }
+      ]
+    }
+  },
+  "expect": {
+    "outcome": "ok:2",
+    "rows": [
+      { "name": "view", "device": "mobile", "os": "Android", "props": { "screen": "390-429", "model": "SM-A546E" } },
+      { "name": "engagement", "device": null, "props": null }
+    ]
+  }
+}

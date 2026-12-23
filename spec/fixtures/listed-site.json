@@ -1,0 +1,24 @@
+{
+  "description": "A page on a listed site is recorded, though the API is on another host. The site is not counted as its own referrer.",
+  "catalogue": { "app": "demo", "events": {} },
+  "config": { "timeZone": "Asia/Tokyo", "allowOrigins": ["https://site.test"] },
+  "now": "2026-12-22T03:00:00.000Z",
+  "request": {
+    "url": "https://api.test/api/t",
+    "headers": {
+      "host": "api.test",
+      "origin": "https://site.test",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+    },
+    "body": {
+      "v": 1,
+      "session": "fixture-session",
+      "context": { "referrer": "site.test" },
+      "events": [{ "name": "view", "location": "/", "ago_ms": 0 }]
+    }
+  },
+  "expect": {
+    "outcome": "ok:1",
+    "rows": [{ "name": "view", "location": "/", "referrer": null, "browser": "Firefox", "os": "Windows", "device": "desktop" }]
+  }
+}

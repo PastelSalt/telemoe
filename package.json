@@ -21,6 +21,10 @@
       "types": "./dist/server/index.d.ts",
       "default": "./dist/server/index.js"
     },
+    "./mongodb": {
+      "types": "./dist/mongodb/store.d.ts",
+      "default": "./dist/mongodb/store.js"
+    },
     "./migrations/*": "./migrations/*"
   },
   "bin": {
@@ -45,6 +49,7 @@
     "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "mongodb": "^7.10.1",
     "pg": "^8.23.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

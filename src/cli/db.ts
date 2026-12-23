@@ -3,9 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { MongoDatabase } from '../mongodb/store.js';
 import type { Query } from '../postgres/store.js';
 
-export type Database = { query: Query; close: () => Promise<void> };
+/** `query` for PostgreSQL, `mongo` for MongoDB */
+export type Database = { query?: Query; mongo?: MongoDatabase; close: () => Promise<void> };
 
 const MIGRATIONS = new URL('../../migrations/', import.meta.url);
 
@@ -23,8 +25,16 @@ export async function migrate(query: Query): Promise<void> {
   for (const statement of statements) if (statement.trim()) await query(statement, []);
 }
 
+export const isMongo = (address: string) => /^mongodb(\+srv)?:\/\//i.test(address);
+
 /** Where an address points, without the user name or password. */
 export function hostOf(address: string): string {
+  if (isMongo(address)) {
+    // may name several hosts, which URL cannot read
+    const [, hosts, path = '', rest = ''] = /^[^:]+:\/\/(?:[^/?#]*@)?([^/?#@]+)(\/[^?#]*)?([?#].*)?$/.exec(address) ?? [];
+    // an "@" further on means a password with unencoded characters: print nothing of it
+    return hosts && !`${path}${rest}`.includes('@') ? `${hosts}${path}` : '(unreadable address)';
+  }
   try {
     const { host, pathname } = new URL(address);
     return `${host}${pathname}`;
@@ -42,7 +52,22 @@ async function load(root: string, name: string): Promise<any> {
   }
 }
 
+async function connectMongo(root: string, address: string): Promise<Database | null> {
+  const driver = await load(root, 'mongodb');
+  if (driver) {
+    const Client = driver.MongoClient ?? driver.default.MongoClient;
+    const client = new Client(address); // connects on first use
+    return { mongo: client.db(), close: () => client.close() };
+  }
+  // the driver may be there only inside Mongoose
+  const mongoose = await load(root, 'mongoose');
+  if (!mongoose) return null;
+  const connection = await (mongoose.default ?? mongoose).createConnection(address).asPromise();
+  return { mongo: connection.db, close: () => connection.close() };
+}
+
 export async function connect(root: string, address: string): Promise<Database | null> {
+  if (isMongo(address)) return connectMongo(root, address);
   const neon = await load(root, '@neondatabase/serverless');
   if (neon) {
     const sql = (neon.neon ?? neon.default.neon)(address);

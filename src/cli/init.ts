@@ -4,7 +4,7 @@ import { basename, join, posix, resolve } from 'node:path';
 import { migrationSql } from './db.js';
 
 export type Framework = 'next' | 'astro' | 'express' | 'vercel';
-export type Driver = 'neon' | 'pg' | 'postgres';
+export type Driver = 'neon' | 'pg' | 'postgres' | 'mongoose' | 'mongodb';
 export type Project = {
   framework: Framework | null;
   driver: Driver | null;
@@ -18,6 +18,8 @@ export type Project = {
 };
 
 export const CATALOGUE = 'telemoe.catalogue.json';
+export const isMongoDriver = (driver: Driver | null) => driver === 'mongoose' || driver === 'mongodb';
+
 /** left in the generated module until someone decides who may see the statistics */
 export const TODO = 'TELEMOE-TODO';
 
@@ -28,7 +30,18 @@ export function detect(root: string, framework?: Framework): Project {
   const found =
     framework ??
     (deps.next ? 'next' : deps.astro ? 'astro' : deps.express ? 'express' : has('vercel.json') || has('api') ? 'vercel' : null);
-  const driver = deps['@neondatabase/serverless'] ? 'neon' : deps.pg ? 'pg' : deps.postgres ? 'postgres' : null;
+  // an app with both kinds of database keeps its statistics in the SQL one
+  const driver: Driver | null = deps['@neondatabase/serverless']
+    ? 'neon'
+    : deps.pg
+      ? 'pg'
+      : deps.postgres
+        ? 'postgres'
+        : deps.mongoose
+          ? 'mongoose'
+          : deps.mongodb
+            ? 'mongodb'
+            : null;
   return {
     framework: found,
     driver,
@@ -65,8 +78,10 @@ function importFrom(file: string, target: string) {
 function serverModule(project: Project, timeZone: string): string {
   const file = modulePath(project);
   const ts = file.endsWith('.ts');
+  const mongo = isMongoDriver(project.driver);
+  const variable = mongo ? 'MONGODB_URI' : 'DATABASE_URL';
   const url =
-    project.framework === 'astro' ? '(process.env.DATABASE_URL ?? import.meta.env.DATABASE_URL)' : 'process.env.DATABASE_URL';
+    project.framework === 'astro' ? `(process.env.${variable} ?? import.meta.env.${variable})` : `process.env.${variable}`;
   const bang = ts ? '!' : '';
   const driver = {
     neon: {
@@ -85,6 +100,26 @@ const query${ts ? ': Query' : ''} = async (text, params) =>
       query: `let sql${ts ? ': postgres.Sql | undefined' : ''};
 const query${ts ? ': Query' : ''} = (text, params) => (sql ??= postgres(${url}${bang})).unsafe(text, params${ts ? ' as never[]' : ''});`,
     },
+    mongoose: {
+      load: "import mongoose from 'mongoose';",
+      query: `// joins the app's connection, and opens it only if nothing has yet (a serverless function may be the first)
+const store = mongoStore(async () => {
+  if (mongoose.connection.readyState === 0) await mongoose.connect(${url}${bang});
+  await mongoose.connection.asPromise();
+  return mongoose.connection.db${bang};
+});`,
+    },
+    mongodb: {
+      load: "import { MongoClient } from 'mongodb';",
+      query: `let client${ts ? ': Promise<MongoClient> | undefined' : ''};
+const store = mongoStore(async () => {
+  client ??= new MongoClient(${url}${bang}).connect().catch((error) => {
+    client = undefined; // try again with the next request
+    throw error;
+  });
+  return (await client).db();
+});`,
+    },
   }[project.driver ?? 'neon'];
   // bundlers take a plain JSON import; Node itself wants to be told it is JSON
   const attributes = ts ? '' : " with { type: 'json' }";
@@ -94,7 +129,7 @@ const query${ts ? ': Query' : ''} = (text, params) => (sql ??= postgres(${url}${
   return `// TeleMoe: this app's own visit statistics. Written by \`telemoe init\`; yours to edit.
 // The rest of the setup: node_modules/telemoe/AGENTS.md
 ${driver.load}
-import { createTeleMoe${ts ? ', type Query' : ''} } from 'telemoe/server';
+${mongo ? "import { mongoStore } from 'telemoe/mongodb';\n" : ''}import { createTeleMoe${ts && !mongo ? ', type Query' : ''} } from 'telemoe/server';
 import catalogue from '${importFrom(file, CATALOGUE)}'${attributes};
 
 // connects on first use, so building the app needs no database
@@ -102,7 +137,7 @@ ${driver.query}
 
 export const telemoe = createTeleMoe({
   catalogue,
-  query,
+  ${mongo ? 'store' : 'query'},
   timeZone: '${timeZone}', // what counts as a day; changing it later does not recount old days
   environment: ${ts ? `(${env}) as 'production' | 'preview' | 'development'` : env},
 ${project.vercel ? "  clientIp: (headers) => headers.get('x-real-ip') ?? '', // set by Vercel; limits each visitor on their own\n  country: (headers) => headers.get('x-vercel-ip-country'),\n" : ''}  authorize: () => false, // ${TODO}: return true only for the signed-in owner, or nobody sees the statistics
@@ -197,7 +232,9 @@ function nextSteps(project: Project): string[] {
     bundled
       ? "Count pages in the site layout: import { init } from 'telemoe/browser'; init({ endpoint: '/api/t', auto: true });"
       : "Count pages in each page's script: import { init } from '/api/t'; init({ endpoint: '/api/t' }).view();",
-    'Create the tables: npx telemoe migrate (it names the database first; ask the owner, then add --yes).',
+    isMongoDriver(project.driver)
+      ? `The address is read from MONGODB_URI; if the app keeps it under another name, change ${module}. Create the indexes: npx telemoe migrate (it names the database first; ask the owner, then add --yes).`
+      : 'Create the tables: npx telemoe migrate (it names the database first; ask the owner, then add --yes).',
     'Prove it works: npx telemoe check --url http://localhost:PORT/api/t',
     'Tell the owner: nothing backs these statistics up yet. Update the privacy page (see AGENTS.md).',
   ];
@@ -215,7 +252,8 @@ export function init(
     [CATALOGUE]: `${JSON.stringify({ app: options.app ?? project.name, events: {} }, null, 2)}\n`,
     [modulePath(project)]: serverModule(project, options.timeZone),
     ...appFiles(project),
-    'db/telemoe.sql': migrationSql(),
+    // MongoDB has no tables to keep a file of: `telemoe migrate` makes the indexes
+    ...(isMongoDriver(project.driver) ? {} : { 'db/telemoe.sql': migrationSql() }),
   };
   const written: string[] = [];
   const kept: string[] = [];

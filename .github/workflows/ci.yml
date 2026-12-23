@@ -17,9 +17,16 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      mongodb:
+        image: mongo:8
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'"
+          --health-interval 10s --health-timeout 5s --health-retries 5
     env:
-      # the throwaway database of this job
+      # the throwaway databases of this job
       TELEMOE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TELEMOE_TEST_MONGODB_URL: mongodb://localhost:27017
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

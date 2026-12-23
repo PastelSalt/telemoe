@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buckets, toCsv, weekHours } from '../src/dashboard/data.js';
 import '../src/dashboard/index.js';
-import type { Summary } from '../src/postgres/summary.js';
+import type { Summary } from '../src/server/summary.js';
 
 const day = (d: string, visits: number) => ({ day: d, views: visits * 2, visits, visitors: null });
 const summary = (extra: Partial<Summary> = {}): Summary => ({
@@ -11,7 +11,7 @@ const summary = (extra: Partial<Summary> = {}): Summary => ({
   top: {
     location: [{ value: '/<img src=x onerror=alert(1)>', count: 4 }],
     referrer: [], campaign: [], country: [{ value: 'JP', count: 2 }], device: [{ value: 'mobile', count: 3 }],
-    browser: [], os: [], language: [], hour: [{ value: '1:9', count: 4 }],
+    platform: [], screen: [], model: [], browser: [], os: [], language: [], hour: [{ value: '1:9', count: 4 }],
   },
   events: [{ name: 'video_play', count: 2, ms: 0, props: { video: [{ value: '=HYPERLINK(1)', count: 2 }] } }],
   activeNow: 1,
@@ -72,6 +72,32 @@ describe('<telemoe-dashboard>', () => {
     for (const part of ['Visits', '33%', '1m 5s', 'Japan', 'Mobile', 'video_play', 'Telemetry powered by TeleMoe'])
       expect(text()).toContain(part);
     expect(text()).not.toContain('Visitors');
+  });
+
+  const devices = summary({
+    top: {
+      ...summary().top,
+      platform: ['iOS:mobile', 'iOS:tablet', 'Android:mobile', 'Windows:desktop', 'macOS:desktop', 'ChromeOS:desktop'].map(
+        (value) => ({ value, count: 1 }),
+      ),
+      screen: [{ value: '390-429', count: 2 }],
+      model: [{ value: 'SM-A546E', count: 1 }],
+    },
+  });
+
+  it('names each kind of device plainly, in either language and in the CSV', async () => {
+    const { text } = await show(() => Response.json(devices));
+    for (const part of ['iPhone', 'iPad', 'Android phone', 'Windows computer', 'Mac', 'Chromebook', '390-429 px', 'SM-A546E'])
+      expect(text()).toContain(part);
+    expect(text()).not.toContain('iOS:mobile');
+    const japanese = await show(() => Response.json(devices), { lang: 'ja' });
+    expect(japanese.text()).toContain('Android スマートフォン');
+    expect(toCsv(devices)).toContain('platform,iPhone,count,1');
+  });
+
+  it('shows no card for models where none are collected', async () => {
+    const { text } = await show(() => Response.json(summary()));
+    expect(text()).not.toContain('Device models');
   });
 
   it('shows the time spent on each value of a timed event', async () => {

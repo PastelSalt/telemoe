@@ -9,12 +9,12 @@ One set of telemetry code, with its screens, that Moeko Works apps and client si
 in each. The owner tells a coding agent to use TeleMoe and the app is set up: collection, storage, cleanup and a
 statistics page in the app's own look.
 
-**Goals:** a browser SDK, ingest handler, PostgreSQL storage and dashboard that run inside the app; setup an agent
+**Goals:** a browser SDK, ingest handler, PostgreSQL or MongoDB storage and dashboard that run inside the app; setup an agent
 can do alone; five years of trend; the existing Moeko Works sites moved over with their history; strict per-app
 event lists; privacy defaults that hold without configuration.
 
 **Not goals in v0.1:** standalone collector, one dashboard for several apps, PHP, Flutter or native SDKs, error or
-performance monitoring, offline queue, other databases.
+performance monitoring, offline queue, databases other than those two.
 
 **Failure, even if it works:** setup needs the owner to remember a manual step; something stops working and nobody
 is told; it stores what the app did not declare; it can break or slow the page; or each app ends up with its own
@@ -51,6 +51,7 @@ src/browser/     SDK, one minified file
 src/dashboard/   web component, one minified file
 src/server/      handler, rate limit, classification, summary, maintenance
 src/postgres/    SQL and migrations
+src/mongodb/     the same storage on MongoDB
 src/cli/         init, check, import, backup
 spec/            protocol.md, catalogue.schema.json, fixtures/*.json
 AGENTS.md        setup instructions for a coding agent
@@ -80,16 +81,20 @@ No secrets to create and no scheduled job to set up. `AGENTS.md` in the package 
 const telemoe = createTeleMoe({
   catalogue,                        // the app's event list
   query,                            // (sql, params) => Promise<rows[]>, one statement per call
+  // or store: mongoStore(db),      // server/store.ts says what a database has to do
   timeZone: 'Asia/Tokyo',           // defines a "day"
   environment: 'production',        // or 'preview', 'development'
   enabled: true,
   rawDays: 90,                      // individual events
   dailyYears: 5,                    // daily totals
   visitors: false,                  // daily visitor hash
+  deviceModels: false,              // keep the device's model, where the client sends it
   privacySignals: 'no-visitor',     // DNT or GPC: 'no-visitor' or 'drop'
   clientIp: (headers) => '',        // from a proxy the app trusts; required when visitors is true
   country: (headers) => null,       // two letters, from the host
   exclude: (headers) => false,      // e.g. the signed-in owner
+  allowOrigins: [],                 // other sites whose pages may send, as exact origins
+  allowApps: [],                    // installed apps that may send, by User-Agent name
   authorize: async (request) => false, // who may see statistics; nobody by default
 });                                 // `headers` is a web Headers object in both adapters
 
@@ -109,10 +114,14 @@ One path serves everything:
 - **`GET ?dashboard`** returns the dashboard script. **`GET ?stats`** returns the summary as JSON, only when
   `authorize` says yes, and is never cached.
 
-Ingest order: enabled, bot User-Agent, `exclude`, same origin (`Origin`, else `Sec-Fetch-Site`, else `Referer`;
-none means refuse), size, parse, privacy signal, rate limit, catalogue, insert. An invalid event is dropped; the
+Ingest order: enabled, bot User-Agent, `exclude`, sender (a listed app, a listed origin, or same origin by `Origin`,
+else `Sec-Fetch-Site`, else `Referer`; none means refuse), size, parse, privacy signal, rate limit, catalogue, insert. An invalid event is dropped; the
 valid ones in the same batch are kept. Referrer, campaign, device, browser, system, language and country are stored
 on views only, since only views are counted by them.
+
+Views take no declared properties, so their `props` hold the screen width group and, where asked for, the device
+model: no database already in use had to change. The list of systems by kind of device ("iPhone", "Android
+phone") is counted from `os` and `device` together.
 
 With visitor counting on, a batch takes the session code of the same visitor's latest visit of the last 30 minutes
 (a batch without a view keeps its own code if it has stored events, else takes the latest). The insert does this
@@ -237,6 +246,13 @@ raw rows that are past retention and already rolled up, property counts not mark
 
 Visitor hash, when on: HMAC-SHA-256 of address and User-Agent with a random salt per app and local day. Creating a
 day's salt also deletes salts older than yesterday.
+
+### MongoDB
+
+The same three names as collections, with the same fields; `occurred_at` is a date and `day` a `YYYY-MM-DD` string.
+There are no transactions, so a single server is enough: a day's totals are written first and its `_rolled` mark
+last, and a roll-up that stopped is run again. No TTL index, because it would delete events that are not totalled.
+Importing old statistics is PostgreSQL only.
 
 ## Backup
 

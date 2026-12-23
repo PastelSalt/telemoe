@@ -12,10 +12,25 @@ A client sends one JSON body by `POST`. A server answers `204` with `X-Telemoe: 
 }
 ```
 
+## Who may send
+
+- A page of the app's own host (`Origin`, else `Sec-Fetch-Site`, else `Referer`).
+- A page of an origin the app lists (`allowOrigins`). The server answers with `access-control-allow-origin`, and
+  answers a preflight for `POST` with `content-type`. Sent as `text/plain`, no preflight is needed.
+- An installed app the server lists (`allowApps`): it sends neither `Origin` nor `Sec-Fetch-Site`, and its
+  `User-Agent` is the listed name, or starts with the name and `/` or a space: `ShopApp/1.0 (Android 15)`. The name is
+  stored as the browser.
+
+Anything else is `dropped:origin`. `GET ?stats` is never shared with another origin.
+
+## Fields
+
 | Field | Rule |
 |---|---|
 | `session` | Random, held in memory only. A server that counts visitors may file a batch under that visitor's visit of the last 30 minutes instead. |
 | `context.device` | `mobile`, `tablet` or `desktop`. |
+| `context.width` | The page's width in CSS pixels. A server stores only the group it falls in: `<360`, `360-389`, `390-429`, `430-599`, `600-1023`, `1024-1439`, `1440+`. |
+| `context.model` | The device's model, up to 40 of `A-Z a-z 0-9 space . _ + ( ) / , -`. Stored only where the app set `deviceModels`, and not with DNT or GPC. |
 | `context.referrer` | Host name only. |
 | `context.campaign` | `source`, `medium`, `name`: up to 60 of `A-Z a-z 0-9 _ . -`. Ignored without `source`. |
 | `events[].name` | `view`, `engagement`, or a name in the app's catalogue (`catalogue.schema.json`). |

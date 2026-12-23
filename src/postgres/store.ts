@@ -1,28 +1,12 @@
-// Writes: events, the daily salt, and maintenance. Every call is one statement, so no transactions are needed.
+// PostgreSQL. Every write is one statement, so no transactions are needed.
 import { MAX_DISTINCT_PER_DAY } from '../protocol/limits.js';
+import type { EventRow, Maintenance, Metric, Store, Visit } from '../server/store.js';
 import { AGGREGATE } from './aggregate.js';
 
 /** Runs one parameterised statement and returns its rows. */
 export type Query = (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>;
 
-export type EventRow = {
-  app: string;
-  environment: string;
-  occurred_at: string;
-  name: string;
-  session: string | null;
-  visitor: string | null;
-  location: string | null;
-  referrer: string | null;
-  campaign: string | null;
-  device: string | null;
-  browser: string | null;
-  os: string | null;
-  language: string | null;
-  country: string | null;
-  duration_ms: number | null;
-  props: object | null;
-};
+export type { EventRow };
 
 const COLUMNS =
   'app, environment, occurred_at, name, session, visitor, location, referrer, campaign, device, browser, os, language, country, duration_ms, props';
@@ -32,18 +16,6 @@ const records = (n: number) => `jsonb_to_recordset($${n}::text::jsonb) as x(
   referrer text, campaign text, device text, browser text, os text, language text, country text,
   duration_ms int, props jsonb)`;
 const RECORDS = records(1);
-
-/** A counted visitor's batch from one page, so that it can join the visit the visitor is already on. */
-export type Visit = {
-  app: string;
-  environment: string;
-  visitor: string;
-  session: string;
-  /** where to look for the page's own code: null for a batch with a view, which starts from the latest visit */
-  ownSince: string | null;
-  /** the latest visit counts only if it did something after this instant */
-  activeSince: string;
-};
 
 /** Page loads of one daily visitor close enough together are one visit: the batch takes the visit's code. */
 export async function insertEvents(query: Query, rows: EventRow[], visit?: Visit | null) {
@@ -120,22 +92,6 @@ export async function lastRolledDay(query: Query, app: string): Promise<string |
   return (row?.day as string | null) ?? null;
 }
 
-export type Maintenance = {
-  app: string;
-  timeZone: string;
-  /** days before this one are finished and may be rolled up */
-  openDay: string;
-  /** raw rows older than this instant are past retention */
-  rawBefore: string;
-  /** non-kept property totals older than this day are removed */
-  detailFrom: string;
-  /** daily totals older than this day are removed */
-  dailyFrom: string;
-  saltFrom: string;
-  keptProps: string[];
-  droppedProps: string[];
-};
-
 /** Rolls finished days into daily totals, then deletes what is past retention. Safe to repeat. */
 export async function runMaintenance(query: Query, o: Maintenance) {
   let from = await lastRolledDay(query, o.app);
@@ -207,4 +163,48 @@ export async function runMaintenance(query: Query, o: Maintenance) {
     [o.app, o.detailFrom],
   );
   await query(`delete from telemoe_salts where app = $1::text and day < $2::date`, [o.app, o.saltFrom]);
+}
+
+const numbers = (rows: Record<string, unknown>[]) => rows.map((r) => ({ ...r, value: Number(r.value) }) as Metric);
+
+export function postgresStore(query: Query): Store {
+  return {
+    insertEvents: (rows, visit) => insertEvents(query, rows, visit),
+    daySalt: (app, day, fresh) => daySalt(query, app, day, fresh),
+    lastRolledDay: (app) => lastRolledDay(query, app),
+    maintain: (options) => runMaintenance(query, options),
+    async aggregate(r) {
+      const sql = `${AGGREGATE} select day, metric, dimension, value from m where value > 0`;
+      return numbers(await query(sql, [r.app, r.timeZone, r.environment, r.from, r.after]));
+    },
+    async totals(app, from, after, through) {
+      // added up by the database; only the counts shown per day keep their day
+      return numbers(
+        await query(
+          `select case when metric in ('views', 'visits', 'visitors') then to_char(day, 'YYYY-MM-DD') else '' end as day,
+             metric, dimension, sum(value) as value from telemoe_daily
+           where app = $1::text and day >= $2::date and day < $3::date and day <= $4::date and metric <> '_rolled'
+           group by 1, 2, 3`,
+          [app, from, after, through],
+        ),
+      );
+    },
+    async activeSessions(app, environment, since) {
+      const [row] = await query(
+        `select count(distinct session) as n from telemoe_events
+         where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
+        [app, environment, since],
+      );
+      return Number(row?.n ?? 0);
+    },
+    async overdue(app, before, timeZone, rolled) {
+      const [row] = await query(
+        `select exists (select 1 from telemoe_events where app = $1::text and environment = 'production'
+           and occurred_at < ($2::date)::timestamp at time zone $3::text
+           and ($4::date is null or occurred_at >= ($4::date + 1)::timestamp at time zone $3::text)) as overdue`,
+        [app, before, timeZone, rolled],
+      );
+      return row?.overdue === true;
+    },
+  };
 }

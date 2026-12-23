@@ -12,6 +12,10 @@ export type BeaconEvent = {
 };
 export type BeaconContext = {
   device: 'mobile' | 'tablet' | 'desktop' | null;
+  /** the page's width in CSS pixels; only its group is stored */
+  width: number | null;
+  /** the device's model as the client names it; stored only when the app asks for models */
+  model: string | null;
   language: string | null;
   referrer: string | null;
   campaign: string | null;
@@ -33,6 +37,8 @@ function parseContext(input: unknown): BeaconContext {
   const referrer = typeof c.referrer === 'string' ? c.referrer.toLowerCase().replace(/^www\./, '') : null;
   return {
     device: matching(c.device, /^(mobile|tablet|desktop)$/) as BeaconContext['device'],
+    width: whole(c.width, 20_000) || null,
+    model: matching(c.model, /^[A-Za-z0-9][A-Za-z0-9 ._+()\/,-]{0,39}$/),
     language: matching(c.locale, /^[a-z]{2,3}(-[A-Za-z0-9]{2,4})?$/),
     referrer: matching(referrer, /^[a-z0-9.-]{1,100}$/),
     campaign: source ? [source, medium, name].join('|').replace(/\|+$/, '') : null,

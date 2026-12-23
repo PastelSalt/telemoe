@@ -71,6 +71,7 @@
       "location / 1",
       "location /news 1",
       "os iOS 1",
+      "platform iOS:mobile 1",
       "views 2",
       "visitors 1",
       "visits 1"

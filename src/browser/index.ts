@@ -16,6 +16,11 @@ export type Options = {
   auto?: boolean;
   enabled?: boolean;
   debug?: boolean;
+  /**
+   * Also send the phone's model, which only Chrome and its relatives on Android tell. The server stores it only
+   * when its own `deviceModels` is on.
+   */
+  deviceModels?: boolean;
 };
 export type Tracker = {
   view(location?: string): void;
@@ -27,9 +32,11 @@ export type Tracker = {
   stop(): void;
 };
 
+type Hinted = { userAgentData?: { getHighEntropyValues?: (names: string[]) => Promise<{ model?: string }> } };
 type Queued = { name: string; location: string; at: number; ms?: number; props?: object };
 
-export function init({ endpoint, location, auto = false, enabled = true, debug = false }: Options): Tracker {
+export function init(options: Options): Tracker {
+  const { endpoint, location, auto = false, enabled = true, debug = false, deviceModels = false } = options;
   const noop = () => {};
   if (typeof window === 'undefined' || !enabled)
     return { view: noop, track: noop, optOut: noop, optIn: noop, isOptedOut: () => false, stop: noop };
@@ -65,6 +72,22 @@ export function init({ endpoint, location, auto = false, enabled = true, debug =
       return '/';
     }
   };
+
+  // the model takes a moment to come, and the first view waits for it
+  let asking = false;
+  const hints = deviceModels ? (navigator as Hinted).userAgentData : undefined;
+  if (hints?.getHighEntropyValues) {
+    asking = true;
+    const answered = (model?: string) => {
+      asking = false;
+      if (model) context.model = model;
+      flush();
+    };
+    hints.getHighEntropyValues(['model']).then(
+      (values) => answered(values.model),
+      () => answered(),
+    );
+  }
 
   function flush() {
     clearTimeout(timer);
@@ -114,7 +137,7 @@ export function init({ endpoint, location, auto = false, enabled = true, debug =
     if (shown || prerendering() || document.visibilityState === 'hidden') return;
     shown = true;
     for (const event of queue) event.at = now();
-    flush();
+    if (!asking) flush();
   }
   function returned() {
     if (hiddenAt && Date.now() - hiddenAt > AWAY_MS) away = true;
@@ -153,7 +176,7 @@ export function init({ endpoint, location, auto = false, enabled = true, debug =
     page = next ?? here();
     watch();
     push({ name: 'view', location: page });
-    flush();
+    if (!asking) flush();
   }
   /** Back from the back/forward cache, the page is seen again without loading again. */
   const onPageShow = (event: PageTransitionEvent) => {
@@ -238,6 +261,7 @@ function readContext() {
   const context: Record<string, unknown> = {
     device: !touch ? 'desktop' : side < TABLET_PX ? 'mobile' : 'tablet',
     locale: navigator.language?.split('-').slice(0, 2).join('-'),
+    width: window.innerWidth,
   };
   try {
     const host = document.referrer && new URL(document.referrer).hostname;

@@ -1,8 +1,6 @@
 // Reads: finished days from the daily totals, the rest from raw events, through the same definitions.
-import { AGGREGATE } from './aggregate.js';
-import { lastRolledDay, type Query } from './store.js';
+import type { Metric, Store } from './store.js';
 
-type DayRow = { day: string; metric: string; dimension: string; value: number };
 /** `ms` is there for a property value of a timed event. */
 export type Count = { value: string; count: number; ms?: number };
 export type Summary = {
@@ -20,7 +18,7 @@ export type Summary = {
   backupAt: string | null;
 };
 const DIMENSIONS = [
-  'location', 'referrer', 'campaign', 'country', 'device', 'browser', 'os', 'language', 'hour',
+  'location', 'referrer', 'campaign', 'country', 'platform', 'device', 'browser', 'os', 'screen', 'model', 'language', 'hour',
 ] as const;
 const TOP = 50;
 
@@ -38,54 +36,31 @@ export type SummaryInput = {
   retention: Summary['retention'];
 };
 
-export async function readSummary(query: Query, o: SummaryInput): Promise<Summary> {
+export async function readSummary(store: Store, o: SummaryInput): Promise<Summary> {
   const from = o.days[0]!;
-  const rolled = await lastRolledDay(query, o.app);
+  const rolled = await store.lastRolledDay(o.app);
   // daily totals hold production only; other environments are read from raw events
   const totalled = o.environment === 'production' && rolled !== null && rolled >= from;
   const rawFrom = totalled ? (o.days.find((d) => d > rolled) ?? o.dayAfter) : from;
-  const [daily, raw, [active], [late]] = await Promise.all([
-    // added up by the database; only the counts shown per day keep their day
-    totalled
-      ? query(
-          `select case when metric in ('views', 'visits', 'visitors') then to_char(day, 'YYYY-MM-DD') else '' end as day,
-             metric, dimension, sum(value) as value from telemoe_daily
-           where app = $1::text and day >= $2::date and day < $3::date and day <= $4::date and metric <> '_rolled'
-           group by 1, 2, 3`,
-          [o.app, from, o.dayAfter, rolled],
-        )
-      : [],
-    rawFrom < o.dayAfter
-      ? query(`${AGGREGATE} select day, metric, dimension, value from m where value > 0`, [
-          o.app, o.timeZone, o.environment, rawFrom, o.dayAfter,
-        ])
-      : [],
-    query(
-      `select count(distinct session) as n from telemoe_events
-       where app = $1::text and environment = $2::text and occurred_at > $3::timestamptz`,
-      [o.app, o.environment, o.activeSince],
-    ),
-    query(
-      `select exists (select 1 from telemoe_events where app = $1::text and environment = 'production'
-         and occurred_at < ($2::date)::timestamp at time zone $3::text
-         and ($4::date is null or occurred_at >= ($4::date + 1)::timestamp at time zone $3::text)) as overdue`,
-      [o.app, o.overdueBefore, o.timeZone, rolled],
-    ),
+  const range = { app: o.app, timeZone: o.timeZone, environment: o.environment, from: rawFrom, after: o.dayAfter };
+  const [daily, raw, activeNow, late] = await Promise.all([
+    totalled ? store.totals(o.app, from, o.dayAfter, rolled) : [],
+    rawFrom < o.dayAfter ? store.aggregate(range) : [],
+    store.activeSessions(o.app, o.environment, o.activeSince),
+    store.overdue(o.app, o.overdueBefore, o.timeZone, rolled),
   ]);
-  const rows: Record<string, unknown>[] = [...daily, ...raw];
-  const list = rows.map((r) => ({ ...r, value: Number(r.value) }) as DayRow);
   return {
-    ...shape(list, o),
-    activeNow: Number(active?.n ?? 0),
+    ...shape([...daily, ...raw], o),
+    activeNow,
     maintainedThrough: rolled,
-    maintenanceOverdue: late?.overdue === true,
+    maintenanceOverdue: late,
     retention: o.retention,
     timeZone: o.timeZone,
     backupAt: null,
   };
 }
 
-function shape(rows: DayRow[], o: SummaryInput) {
+function shape(rows: Metric[], o: SummaryInput) {
   const sums = new Map<string, Map<string, number>>();
   const perDay = new Map<string, number>();
   for (const r of rows) {

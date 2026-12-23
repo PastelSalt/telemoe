@@ -1,7 +1,7 @@
 # Adding TeleMoe to an app
 
 Instructions for a coding agent. The owner said "use TeleMoe": do all of this, and ask only where a step says so.
-The app needs a backend (Astro, Next.js, Express or Vercel functions) and PostgreSQL.
+The app needs a backend (Astro, Next.js, Express or Vercel functions) and PostgreSQL or MongoDB.
 
 ## Steps
 
@@ -9,7 +9,7 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
    `npm install telemoe` does not work. The lockfile records the commit.
 2. `npx telemoe init --time-zone <Area/City>`. Use the time zone the app's old statistics used, or the owner's.
    It writes the event list, the configuration (`lib/telemoe.*`), the endpoint, the statistics page and
-   `db/telemoe.sql`, and prints what is left. It never overwrites a file. Off Vercel, set
+   `db/telemoe.sql` (not for MongoDB), and prints what is left. It never overwrites a file. Off Vercel, set
    `clientIp` as it says, or every visitor shares one limit.
 3. In the configuration, make `authorize` return `true` only for the signed-in owner or admin, using the app's own
    sign-in. If the app has none, leave it closed and tell the owner nobody can see the statistics yet. Never return
@@ -21,14 +21,23 @@ The app needs a backend (Astro, Next.js, Express or Vercel functions) and Postgr
    call `view()` on each page yourself. Look for routes that hold a person's name or a code (`/user/<name>`)
    and pass the SDK's `location` option to send a fixed form of them: no rule can recognise a name.
 5. Add the events the app is worth counting to `telemoe.catalogue.json` and call `track()` where they happen.
-6. Tables: run `npx telemoe migrate`. It names the database and changes nothing. **Ask the owner**, then run
-   `npx telemoe migrate --yes`.
+6. Tables (MongoDB: indexes): run `npx telemoe migrate`. It names the database and changes nothing. **Ask the
+   owner**, then run `npx telemoe migrate --yes`. With MongoDB it reads `MONGODB_URI`; if the app uses another name,
+   change it in `lib/telemoe.*` and set `MONGODB_URI` for this command and for `check`.
 7. **Ask about backup.** It is off, and TeleMoe has no backup command yet. Say that the statistics are only as safe
    as the database, and how far back the owner's database plan can restore.
 8. Add what is collected to the app's privacy page (below).
 9. Start the app and run `npx telemoe check --url http://localhost:<port>/api/t`. Fix every `FAIL`. Tell the owner
    every `WARN` that is left. It writes one test page view and removes it; **ask before** pointing it at a live
    database.
+
+## Pages on another host, and installed apps
+
+Only the app's own pages may send events. If the owner's pages are served from a different host than this endpoint
+(a static site, a desktop web view), add their exact origins to `allowOrigins` in the configuration and give `init`
+the full endpoint address. For the owner's phone or desktop app without a web view, add a name to `allowApps` and
+have the app `POST` the protocol (`node_modules/telemoe/spec/protocol.md`) as `text/plain` with the User-Agent
+`<name>/<version> (Android|iOS|Windows ...)`. List only the owner's own sites and apps.
 
 ## The event list
 
@@ -47,7 +56,7 @@ search words, message text or anything a visitor typed, and do not squeeze them 
 
 ## Moving old statistics over
 
-Only for an app with the older Moeko Works tracker: an events table (`analytics_events`) and a daily totals table
+PostgreSQL only, for an app with the older Moeko Works tracker: an events table (`analytics_events`) and a daily totals table
 (`analytics_daily` with `day`, `metric`, `dimension`, `value`). Do steps 1 to 6 first, then write
 `telemoe.import.json`, which says how each old event type becomes one in the event list:
 
@@ -90,13 +99,17 @@ and visitor codes are replaced with new random ones.
 
 - Do not remove the app's old analytics. The owner removes it, after comparing the numbers.
 - Do not add counting to pages where people answer anonymously (surveys, assessments) without asking the owner.
-- Do not print or commit `DATABASE_URL`.
+- Do not print or commit `DATABASE_URL` or `MONGODB_URI`.
+- Do not add a TTL index to TeleMoe's collections.
 - Do not turn on `visitors` unless the owner asks to count unique visitors.
+- Do not turn on `deviceModels` unless the owner asks for phone models. It goes in the configuration and in the
+  SDK's `init`; then add it to the privacy page. iPhones never tell their model.
 
 ## Privacy page
 
 State, with the app's own settings: page addresses without their query; referring site; campaign tags; device,
-browser, system, language and country; a random code per visit; time on page; the declared events; and, only if
+browser, system, the range the screen's width falls in, language and country; the device model only if
+`deviceModels` is on; a random code per visit; time on page; the declared events; and, only if
 `visitors` is on, a daily-changing code made from the address and browser, which also joins page loads less than 30
 minutes apart into one visit. No IP
 address, no User-Agent string, no cookie. Individual events are kept 90 days and daily totals 5 years. Visitors can

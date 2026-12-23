@@ -100,7 +100,9 @@ describe('parseBeacon', () => {
         campaign: { source: 'x', name: 'has space' },
       },
     });
-    expect(out?.context).toEqual({ device: null, language: 'ja-JP', referrer: 'example.com', campaign: 'x' });
+    expect(out?.context).toEqual({
+      device: null, width: null, model: null, language: 'ja-JP', referrer: 'example.com', campaign: 'x',
+    });
   });
 });
 

@@ -28,6 +28,12 @@ m (day, metric, dimension, value) as (
   union all select day, 'device', device, count(distinct session) from pv where device is not null group by 1, 3
   union all select day, 'browser', browser, count(distinct session) from pv where browser is not null group by 1, 3
   union all select day, 'os', os, count(distinct session) from pv where os is not null group by 1, 3
+  union all select day, 'platform', os || ':' || device, count(distinct session)
+            from pv where os is not null and device is not null group by 1, 3
+  union all select day, 'screen', props->>'screen', count(distinct session)
+            from pv where props->>'screen' is not null group by 1, 3
+  union all select day, 'model', props->>'model', count(distinct session)
+            from pv where props->>'model' is not null group by 1, 3
   union all select day, 'language', language, count(distinct session) from pv where language is not null group by 1, 3
   union all select day, 'hour', hour, count(*) from pv group by 1, 3
   union all select day, 'event', name, count(*) from other group by 1, 3

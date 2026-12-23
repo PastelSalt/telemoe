@@ -4,9 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parseCatalogue } from '../protocol/catalogue.js';
 import { check } from './check.js';
+import { mongoStore } from '../mongodb/store.js';
 import { connect, hostOf, migrate } from './db.js';
 import { importHistory, type ImportReport } from './import.js';
-import { init, type Framework } from './init.js';
+import { detect, init, isMongoDriver, type Framework } from './init.js';
 
 const USAGE = `telemoe init [--framework next|astro|express|vercel] [--time-zone Area/City] [--app name] [--dry-run]
 telemoe migrate [--yes]
@@ -15,10 +16,13 @@ telemoe import [--map telemoe.import.json] [--before YYYY-MM-DD] [--replace] [--
 
 Run in the app's folder. Setup steps for an agent: node_modules/telemoe/AGENTS.md`;
 
-/** DATABASE_URL from the environment, else from the app's env files. Its value is never printed. */
-function databaseUrl(): string | undefined {
+/** The database address, from the environment or the app's env files. Its value is never printed. */
+function database(root: string): { variable: string; address: string | undefined; mongo: boolean } {
   for (const file of ['.env.local', '.env']) if (existsSync(file)) process.loadEnvFile(file);
-  return process.env.DATABASE_URL;
+  const mongo = isMongoDriver(detect(root).driver);
+  const names = mongo ? ['MONGODB_URI', 'MONGO_URI'] : ['DATABASE_URL'];
+  const variable = names.find((name) => process.env[name]) ?? names[0]!;
+  return { variable, address: process.env[variable], mongo };
 }
 
 /** A JSON file of the app's, with its name in the message when it is missing. */
@@ -77,23 +81,26 @@ async function main(): Promise<number> {
   }
 
   if (command === 'migrate' || (command === 'check' && values.url)) {
-    const address = databaseUrl();
+    const { variable, address, mongo } = database(root);
     const db = address ? await connect(root, address) : null;
     if (command === 'migrate') {
-      if (!db) throw new Error('TeleMoe: set DATABASE_URL, and install the app’s database driver first');
+      if (!db) throw new Error(`TeleMoe: set ${variable}, and install the app’s database driver first`);
       console.log(`Database: ${hostOf(address!)}`);
       if (!values.yes) {
-        console.log('Nothing was changed. This creates the three telemoe_ tables if they are missing.');
+        const made = mongo ? 'the indexes of the three telemoe_ collections' : 'the three telemoe_ tables';
+        console.log(`Nothing was changed. This creates ${made} if they are missing.`);
         console.log('Ask the owner, then run again with --yes.');
+        await db.close();
         return 1;
       }
-      await migrate(db.query);
+      if (db.mongo) await mongoStore(db.mongo).migrate();
+      else await migrate(db.query!);
       await db.close();
-      console.log('The tables are ready.');
+      console.log(mongo ? 'The indexes are ready.' : 'The tables are ready.');
       return 0;
     }
     if (address) console.log(`Database: ${hostOf(address)}`);
-    const findings = await check({ root, url: values.url!, query: db?.query });
+    const findings = await check({ root, url: values.url!, query: db?.query, mongo: db?.mongo });
     await db?.close();
     for (const f of findings) console.log(`${{ ok: 'ok  ', warn: 'WARN', fail: 'FAIL' }[f.level]}  ${f.text}`);
     return findings.some((f) => f.level === 'fail') ? 1 : 0;
@@ -101,11 +108,12 @@ async function main(): Promise<number> {
 
   if (command === 'import') {
     if (values.before && !/^\d{4}-\d{2}-\d{2}$/.test(values.before)) throw new Error(USAGE);
+    const { address, mongo } = database(root);
+    if (mongo) throw new Error('TeleMoe: import copies old statistics from PostgreSQL only');
     const catalogue = parseCatalogue(json('telemoe.catalogue.json'));
     const map = json(values.map ?? 'telemoe.import.json');
-    const address = databaseUrl();
     const db = address ? await connect(root, address) : null;
-    if (!db) throw new Error('TeleMoe: set DATABASE_URL, and install the app’s database driver first');
+    if (!db?.query) throw new Error('TeleMoe: set DATABASE_URL, and install the app’s database driver first');
     console.log(`Database: ${hostOf(address!)}`);
     const options = { query: db.query, catalogue, map, before: values.before, replace: values.replace };
     // always look first, and write only when every day matches

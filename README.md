@@ -1,7 +1,7 @@
 # TeleMoe
 
-Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL database, no third-party
-service. A Moeko Works project.
+Privacy-first telemetry that runs inside your own app: your backend, your PostgreSQL or MongoDB database, no
+third-party service. A Moeko Works project.
 
 **Status:** early. Collecting, summarising, the statistics screen, the setup commands and importing from the older
 Moeko Works tracker work. Backups are not built ([design](docs/DESIGN.md)). Not published to npm; install it from
@@ -13,9 +13,9 @@ Tell the agent to add TeleMoe and to follow [AGENTS.md](AGENTS.md). In the app's
 
 ```
 npx telemoe init        # writes the configuration, endpoint and statistics page for Astro, Next, Express or Vercel
-npx telemoe migrate     # names the database; creates the tables when run again with --yes
+npx telemoe migrate     # names the database; creates the tables or indexes when run again with --yes
 npx telemoe check --url http://localhost:3000/api/t
-npx telemoe import      # optional: old statistics, compared day by day first; copied when run with --yes
+npx telemoe import      # optional, PostgreSQL: old statistics, compared day by day first; copied with --yes
 ```
 
 ## Use by hand
@@ -60,6 +60,61 @@ analytics.track('language_switch', { to: 'en' });
 With a bundler, `import { init } from 'telemoe/browser'` instead. A route change is a change of path: with a router
 that keeps the page after `#`, leave `auto` off and call `view()` yourself.
 
+### MongoDB
+
+No tables to create: give `store` instead of `query`, with the app's own `Db`. No driver is added.
+
+```ts
+import mongoose from 'mongoose';
+import { mongoStore } from 'telemoe/mongodb';
+
+createTeleMoe({ catalogue, store: mongoStore(mongoose.connection.db!), timeZone: 'Asia/Tokyo' });
+// or, where the connection is not open yet: mongoStore(async () => (await client).db())
+```
+
+`telemoe init` writes this for an app that uses Mongoose or the `mongodb` driver and has no SQL database. It reads
+`MONGODB_URI`. The numbers are the same as with PostgreSQL; the tests send both the same requests and compare.
+Data is in `telemoe_events`, `telemoe_daily` and `telemoe_salts`. The indexes are made before the first write, or by
+`telemoe migrate`. Do not add a TTL index: it would delete events whose day has not been totalled yet. Free and
+shared Atlas clusters cannot use disk for a roll-up; in a trial a day of 15,000 visits was fine and one of 60,000
+was too big.
+
+## Other sites and installed apps
+
+Only the app's own pages may send events, unless you list who else may:
+
+```ts
+createTeleMoe({
+  // ...
+  allowOrigins: ['https://www.example.com', 'tauri://localhost'], // pages served from somewhere else
+  allowApps: ['ShopApp'], // phone or desktop apps, by the start of their User-Agent
+});
+```
+
+A listed site uses the SDK with the full address (`init({ endpoint: 'https://api.example.com/api/t' })`). Its origin
+is exact: scheme, host and port, no wildcard. A listed app posts the [protocol](spec/protocol.md) with a User-Agent
+such as `ShopApp/1.0 (Android 15)` and no `Origin`. Neither setting lets anyone read statistics, and neither is
+authentication: any script can send these headers, as it can already post to your own pages' endpoint.
+
+## Devices
+
+The statistics screen lists visits by **phones and computers** (iPhone, iPad, Android phone, Windows computer, Mac)
+and by **screen width** (under 360, 360-389, 390-429, 430-599, 600-1023, 1024-1439 and 1440 or more CSS pixels).
+Nothing has to be set up.
+
+The **device model** is off. To collect it, turn it on in both places:
+
+```ts
+createTeleMoe({ /* ... */ deviceModels: true }); // the server stores it
+init({ endpoint: '/api/t', auto: true, deviceModels: true }); // the page asks the browser for it
+```
+
+Only Chrome, Edge, Samsung Internet and their relatives on Android answer, with the maker's code (`SM-A546E`,
+`Pixel 8`). No browser tells an iPhone's model, and Firefox tells none. An installed app can send its own as
+`context.model`. A rare phone can help to tell who someone is, so it is not stored for a visitor who sends DNT or
+Global Privacy Control. These lists, and iPhone or Android phone together, start with the days counted after the
+update: older daily totals do not have them.
+
 ## Statistics screen
 
 On a page of your admin area:
@@ -84,9 +139,12 @@ The same numbers as JSON: `GET /api/t?stats&days=30`, or `from` and `to`. Only t
 
 Page location without query, fragment or identifier-like parts (numbers, IDs, tokens, long random codes; a name in an
 address cannot be recognised); with each page view, the referrer host, campaign
-tags, device class, browser, system, language and (if your host supplies it) country; a random session code; time
+tags, device class, browser, system, the group the page's width falls in, language and (if your host supplies it)
+country; the device's model, only if you turn that on; a random session code; time
 on page; and the events and properties you declare. There is no free-text property type.
 
+- A listed app is stored by its name in place of a browser name, with the system and device class read from its
+  User-Agent. The same fields are stored in either database.
 - No IP address or User-Agent string is stored. No cookie. The only thing kept on the visitor's device is their
   opt-out choice.
 - Counting visitors is off by default. When on, it stores a hash that changes daily, and uses it to treat page

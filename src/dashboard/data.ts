@@ -1,5 +1,6 @@
 // The dashboard's arithmetic, apart from the page so it can be tested.
-import type { Count, Summary } from '../postgres/summary.js';
+import type { Count, Summary } from '../server/summary.js';
+import { en } from './labels.js';
 
 export type Unit = 'day' | 'week' | 'month';
 export type Metric = 'views' | 'visits' | 'visitors';
@@ -9,6 +10,17 @@ function monday(day: string) {
   const at = new Date(`${day}T00:00:00Z`);
   at.setUTCDate(at.getUTCDate() - ((at.getUTCDay() + 6) % 7));
   return at.toISOString().slice(0, 10);
+}
+
+const ON: Record<string, string> = { mobile: 'onPhone', tablet: 'onTablet', desktop: 'onComputer' };
+
+/** "Android:mobile", a system and a kind of device, as a person would say it. */
+export function platformName(value: string, word: (key: string) => string) {
+  const [os = '', device = ''] = value.split(':');
+  if (os === 'iOS') return device === 'tablet' ? 'iPad' : 'iPhone';
+  if (os === 'macOS' && device === 'desktop') return 'Mac';
+  if (os === 'ChromeOS') return 'Chromebook';
+  return `${os} ${word(ON[device] ?? device)}`;
 }
 
 /** Days added up into the chart's bars. */
@@ -46,7 +58,10 @@ export function toCsv(s: Summary) {
     if (d.visitors !== null) rows.push(['day', d.day, 'visitors', d.visitors]);
   }
   for (const [dimension, list] of Object.entries(s.top))
-    for (const { value, count } of list) rows.push([dimension, value, 'count', count]);
+    for (const { value, count } of list) {
+      const name = dimension === 'platform' ? platformName(value, (key) => en[key as keyof typeof en]) : value;
+      rows.push([dimension, name, 'count', count]);
+    }
   for (const e of s.events) {
     rows.push(['event', e.name, 'count', e.count]);
     for (const [prop, list] of Object.entries(e.props))
