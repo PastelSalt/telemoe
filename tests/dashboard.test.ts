@@ -231,4 +231,12 @@ describe('<telemoe-dashboard>', () => {
     (element as HTMLElement & { labels: object }).labels = { 'event.video_play': '動画再生' };
     expect(text()).toContain('動画再生');
   });
+
+  it('follows a language or an address given after it is on the page', async () => {
+    const { element, text, fetch } = await show(() => Response.json(summary()));
+    element.setAttribute('lang', 'ja');
+    expect(text()).toContain('訪問');
+    element.setAttribute('endpoint', '/admin/t');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/admin/t?stats&days=30', expect.anything()));
+  });
 });

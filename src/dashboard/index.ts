@@ -77,8 +77,9 @@ function define() {
       void this.#load();
     }
 
-    attributeChangedCallback(name: string, before: string | null) {
-      if (!this.shadowRoot || before === null) return;
+    attributeChangedCallback(name: string) {
+      // no shadow root yet: the attribute came with the element, and connecting it reads it
+      if (!this.shadowRoot) return;
       if (name === 'endpoint') {
         this.#summary = this.#before = null; // another app's numbers
         void this.#load();

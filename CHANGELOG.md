@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the statistics screen ignored `lang` or `endpoint` when the attribute was added after the screen was on the
+  page.
+
 ## 0.1.0 (2026-12-23)
 
 The first tagged version.
