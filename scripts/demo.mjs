@@ -55,6 +55,7 @@ const style = `body { font: 15px/1.5 Georgia, serif; max-width: 60rem; margin: 2
   background: #fff; color: #222; }
 body.dark { background: #161418; color: #eee; --telemoe-accent: #e0699c; }`;
 const script = `import { init } from '/api/t';
+if (location.search === '?dark') document.body.classList.add('dark');
 const telemoe = init({ endpoint: '/api/t', debug: true });
 telemoe.view();
 document.getElementById('hello').onclick = () => telemoe.track('button_click', { which: 'hello' });
